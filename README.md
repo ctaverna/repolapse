@@ -49,9 +49,8 @@ when you run it.
 ## Where it comes from
 
 repolapse started as a benchmark. I asked five open-weight models on Amazon Bedrock to write this
-program from the same brief, with one round of code review, and wrote about it in [*"Five
-open-weight models, one challenge: turn 40 years of Git history into a city. Watch what Amazon's
-Ergo built"*](https://ctaverna.github.io/ergo-skyline/). The brief, the reviews, the harness and
+program from the same brief, with one round of code review, and wrote about it in [*"Amazon Ergo vs 4
+open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/). The brief, the reviews, the harness and
 every model's program are in
 [repolapse-lab](https://github.com/ctaverna/repolapse-lab/tree/2026-12-ergo-open-weight/benchmarks/2026-12-ergo-open-weight).
 
