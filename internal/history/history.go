@@ -236,31 +236,32 @@ func parseISO(iso string) (date string, hour float64, tz string) {
 func readChanges(ctx context.Context, repo string, commits []Commit) error {
 	pr, pw := io.Pipe()
 	go func() {
+		// A bufio.Writer's errors are sticky: Flush reports the first one.
 		w := bufio.NewWriterSize(pw, 1<<16)
 		for i := range commits {
-			w.WriteString(commits[i].Hash)
+			_, _ = w.WriteString(commits[i].Hash)
 			switch {
 			case i > 0:
-				w.WriteByte(' ')
-				w.WriteString(commits[i-1].Hash)
+				_ = w.WriteByte(' ')
+				_, _ = w.WriteString(commits[i-1].Hash)
 			case commits[0].parent != "":
-				w.WriteByte(' ')
-				w.WriteString(commits[0].parent)
+				_ = w.WriteByte(' ')
+				_, _ = w.WriteString(commits[0].parent)
 			}
-			w.WriteByte('\n')
+			_ = w.WriteByte('\n')
 		}
-		pw.CloseWithError(w.Flush())
+		_ = pw.CloseWithError(w.Flush())
 	}()
 	p, err := startGit(ctx, repo, pr,
 		"diff-tree", "--stdin", "--root", "--always", "-r", "--no-renames", "--name-status", "-z")
 	if err != nil {
-		pr.Close()
+		_ = pr.Close()
 		return err
 	}
 	perr := parseDiffTree(p.out, commits)
 	if perr != nil {
 		p.kill()
-		pr.Close()
+		_ = pr.Close()
 		return perr
 	}
 	return p.wait()
@@ -290,7 +291,7 @@ func parseDiffTree(r io.Reader, commits []Commit) error {
 			return fmt.Errorf("unexpected git diff-tree output: %q", truncate(tok, 80))
 		} else {
 			path, perr := br.ReadString(0)
-			if perr != nil && !(errors.Is(perr, io.EOF) && path != "") {
+			if perr != nil && (!errors.Is(perr, io.EOF) || path == "") {
 				return fmt.Errorf("truncated git diff-tree output after status %q", tok)
 			}
 			path = strings.TrimSuffix(path, "\x00")
@@ -317,7 +318,7 @@ func isHash(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
