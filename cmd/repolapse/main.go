@@ -17,6 +17,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "stats" {
+		return runStats(args[1:], os.Stdout, os.Stderr)
+	}
 	fs := flag.NewFlagSet("repolapse", flag.ContinueOnError)
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
