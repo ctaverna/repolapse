@@ -2,9 +2,21 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
-	"fmt"
+	"io"
+	"math"
 	"os"
+	"syscall"
+
+	"golang.org/x/term"
+
+	"github.com/ctaverna/repolapse/internal/history"
+	tcolor "github.com/ctaverna/repolapse/internal/out/term"
+	"github.com/ctaverna/repolapse/internal/plain"
+	"github.com/ctaverna/repolapse/internal/plan"
+	"github.com/ctaverna/repolapse/internal/scene/skyline"
 )
 
 // version is overridden at build time:
@@ -12,23 +24,124 @@ import (
 //	go build -ldflags "-X main.version=v0.1.0" ./cmd/repolapse
 var version = "dev"
 
+const (
+	defaultDuration = 60.0
+	defaultFPS      = 12
+)
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
+	return runWith(args, os.Stdout, os.Stderr)
+}
+
+func runWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "stats" {
-		return runStats(args[1:], os.Stdout, os.Stderr)
+		return runStats(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "snapshot" {
+		return runSnapshot(args[1:], stdout, stderr)
+	}
+
 	fs := flag.NewFlagSet("repolapse", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print the version and exit")
-	if err := fs.Parse(args); err != nil {
+	since := fs.String("since", "", "first commit date to replay (passed to git log)")
+	until := fs.String("until", "", "last commit date to replay (passed to git log)")
+	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
+	fps := fs.Int("fps", defaultFPS, "frames per second")
+	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
+	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	fs.Usage = func() {
+		printf(stderr, "usage: repolapse [options] REPO\n")
+		fs.PrintDefaults()
+	}
+	rest, err := parseInterspersed(fs, args)
+	if err != nil {
 		return 2
 	}
 	if *showVersion {
-		fmt.Println("repolapse", version)
+		printf(stdout, "repolapse %s\n", version)
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "repolapse: nothing to do yet (try --version)")
-	return 2
+	if len(rest) != 1 {
+		fs.Usage()
+		return 2
+	}
+	if *fps < 1 {
+		printf(stderr, "repolapse: --fps must be at least 1\n")
+		return 2
+	}
+	if !(*duration > 0) || math.IsInf(*duration, 0) {
+		printf(stderr, "repolapse: --duration must be positive\n")
+		return 2
+	}
+
+	if _, err := tcolor.ParseMode(*color, os.Getenv, false); err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	opts := history.Options{Since: *since, Until: *until}
+	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
+		return runPlay(rest[0], opts, *duration, *fps, *color, f, stderr)
+	}
+	return runPlain(rest[0], opts, *duration, *fps, stdout, stderr)
+}
+
+// runPlain loads a history and prints its frames as text.
+func runPlain(repo string, opts history.Options, duration float64, fps int, stdout, stderr io.Writer) int {
+	h, err := history.Load(context.Background(), repo, opts)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		if errors.Is(err, history.ErrGitNotFound) {
+			return 127
+		}
+		return 1
+	}
+	frames := frameCount(duration, fps)
+	p := plan.Build(h, 0)
+	c := skyline.New(p, h, skyline.Schedule(h.Commits, frames), fps)
+	if err := plain.Write(stdout, c, frames); err != nil {
+		// A closed pipe (`| head`) is not worth a message.
+		if !errors.Is(err, io.ErrClosedPipe) && !isBrokenPipe(err) {
+			printf(stderr, "repolapse: %v\n", err)
+		}
+		return 1
+	}
+	return 0
+}
+
+// frameCount is the number of frames of a replay: duration times fps, at
+// least one. Halves round to the even number, as Python's round does.
+func frameCount(duration float64, fps int) int {
+	return max(1, int(math.RoundToEven(duration*float64(fps))))
+}
+
+// parseInterspersed parses flags that may come before, between or after the
+// positional arguments, as in `repolapse REPO --until DATE`.
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+}
+
+// isTerminal reports whether w is a terminal.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+func isBrokenPipe(err error) bool {
+	return errors.Is(err, syscall.EPIPE)
 }
