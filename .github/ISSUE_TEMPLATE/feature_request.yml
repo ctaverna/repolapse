@@ -1,0 +1,20 @@
+name: Idea or request
+description: Something repolapse could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you would like
+      description: What it is for, and what you do today. A history you would like to see replayed is a good example.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How you imagine it
+      description: Optional. A command line, a picture, a sketch.
+  - type: textarea
+    id: other
+    attributes:
+      label: Other ways you considered

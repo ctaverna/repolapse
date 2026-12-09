@@ -1,0 +1,57 @@
+name: Bug report
+description: Something does not work, or looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. For a security problem, do not use this form: see
+        [SECURITY.md](https://github.com/ctaverna/repolapse/security/policy).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `repolapse --version`.
+      placeholder: repolapse 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Homebrew
+        - Scoop
+        - go install
+        - An archive from the releases page
+        - Built from a clone
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      description: The operating system, and the terminal program (Windows Terminal, iTerm2, GNOME Terminal...).
+      placeholder: macOS 15, iTerm2
+    validations:
+      required: true
+  - type: input
+    id: git
+    attributes:
+      label: Git version
+      description: The output of `git --version`.
+  - type: textarea
+    id: command
+    attributes:
+      label: The command you ran
+      description: Everything you typed, and the repository if it is public.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected
+      description: The error message, or what looks wrong. A screenshot helps, and so does the output of `repolapse snapshot` with the same options.
+    validations:
+      required: true
