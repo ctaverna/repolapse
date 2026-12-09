@@ -1,0 +1,77 @@
+name: Release
+
+# A version tag, v0.1.0 (or v0.1.0-rc1 for a rehearsal), builds and publishes a release.
+# Run by hand ("Run workflow"), it builds everything for every system but publishes
+# nothing, and keeps the archives for a few days so they can be tried on real machines.
+on:
+  push:
+    tags:
+      # Versions only: v0.1.0, v1.2.3-rc1. Not other tags that happen to start with a v.
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload the archives
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GoReleaser reads the tags and the history for the notes
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # What is released has passed the checks again: a tag can be pushed on any commit.
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+        env:
+          CGO_ENABLED: "0"
+
+      - name: Build and publish
+        if: github.event_name == 'push'
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          # The release itself, in this repository.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A token that can write to the Homebrew tap and the Scoop bucket, which are
+          # other repositories; the one above cannot. See docs/releasing.md.
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+
+      - name: Build only, for every system
+        if: github.event_name == 'workflow_dispatch'
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_GITHUB_TOKEN: "unused: nothing is published"
+
+      - name: Keep the archives
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: repolapse-snapshot
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          retention-days: 3
+          if-no-files-found: error

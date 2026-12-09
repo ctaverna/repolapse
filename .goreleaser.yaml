@@ -1,0 +1,119 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# The release build: binaries for macOS, Linux and Windows, archives and checksums on
+# the GitHub release, and the packages for Homebrew and Scoop.
+#
+# It runs from .github/workflows/release.yml when a tag like v0.1.0 is pushed. See
+# docs/releasing.md for what has to exist first, and how to try it without publishing.
+version: 2
+
+project_name: repolapse
+
+git:
+  # The Python original is tagged v0-python-ergo. It starts with a v, but it is not a
+  # release of this program, and must not be taken for one.
+  ignore_tags:
+    - "v0-python-ergo"
+
+builds:
+  - id: repolapse
+    main: ./cmd/repolapse
+    binary: repolapse
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      # main.version is what `repolapse --version` prints.
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: repolapse
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^Test "
+      - "^Add golden "
+      - "^Fix lint"
+      - "^Describe "
+      - "^Rewrite the README"
+      - "^Merge "
+
+release:
+  github:
+    owner: ctaverna
+    name: repolapse
+  # A tag like v0.1.0-rc1 makes a pre-release.
+  prerelease: auto
+  header: |
+    Replay the history of any Git repository as a city skyline, in your terminal.
+
+    ## Install
+
+    ```bash
+    brew install ctaverna/tap/repolapse        # macOS, Linux
+    scoop bucket add ctaverna https://github.com/ctaverna/scoop-bucket
+    scoop install repolapse                    # Windows
+    go install github.com/ctaverna/repolapse/cmd/repolapse@{{ .Tag }}
+    ```
+
+    Or download the archive for your system below, check it against `checksums.txt`,
+    and put `repolapse` on your `PATH`. On macOS, a binary downloaded by hand needs
+    `xattr -d com.apple.quarantine repolapse` before it will run, because it is not
+    notarized.
+
+    Git must be installed: repolapse reads the history through it.
+
+# Homebrew: a cask in the tap ctaverna/homebrew-tap. (A formula, `brews`, is deprecated in
+# GoReleaser for pre-built binaries.) Nothing is pushed to the tap for a pre-release.
+homebrew_casks:
+  - name: repolapse
+    repository:
+      owner: ctaverna
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: "https://github.com/ctaverna/repolapse"
+    description: "Replay the history of any Git repository as a city skyline, in your terminal"
+    skip_upload: auto
+    commit_msg_template: "Update repolapse to {{ .Tag }}"
+    # The binary is not signed with an Apple Developer ID, so macOS would refuse to
+    # run it once Homebrew has downloaded it. This removes the quarantine mark from
+    # this one binary, after the user has chosen to install it from this tap. It is
+    # the way GoReleaser documents for projects that are not notarized; delete the
+    # hook if the binary is ever notarized.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/repolapse"]
+          end
+
+# Scoop: a manifest in the bucket ctaverna/scoop-bucket. Nothing is pushed for a pre-release.
+scoops:
+  - name: repolapse
+    repository:
+      owner: ctaverna
+      name: scoop-bucket
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: "https://github.com/ctaverna/repolapse"
+    description: "Replay the history of any Git repository as a city skyline, in your terminal"
+    license: MIT
+    skip_upload: auto
+    commit_msg_template: "Update repolapse to {{ .Tag }}"
