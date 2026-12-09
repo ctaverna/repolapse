@@ -208,3 +208,5 @@ same state and frame always give the same picture, and drawing a frame or not ch
   in the full clone), but a streaming mode would be needed for the very largest ones, such as the
   Linux kernel's.
 - On histories with many merge commits, loading is slower: the time is spent in `git`, not here.
+- The sky is scenery. Its clock never runs backward, so it cannot follow the real time of day of
+  every commit; the date and time in the header are the data.

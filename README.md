@@ -12,24 +12,54 @@ colour of whoever is working there, new districts go up under scaffolding, and t
 back as the city outgrows the screen. No browser, no server: one binary, reading `git log`.
 
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
-2012), sped up eight times.*
+2012), in about eight seconds. A normal replay lasts 60 seconds.*
+
+Three histories, three very different cities (shown small; each runs 10 to 12 seconds):
+
+| Go, forty years | Git, four months | Redis, two years |
+|---|---|---|
+| ![Go from 1972 to 2012: a huge skyline](docs/mini-go.gif) | ![Git in 2005: a fast start, then a hand-over](docs/mini-git.gif) | ![Redis in 2009 and 2010: a small, young town](docs/mini-redis.gif) |
 
 ## Install
 
+You need [Git](https://git-scm.com) on your `PATH`: repolapse runs it to read the history.
+Then pick one way.
+
+### macOS and Linux: Homebrew
+
 ```bash
-brew install ctaverna/tap/repolapse            # macOS, Linux
+brew install ctaverna/tap/repolapse
+```
+
+### Windows: Scoop
+
+```powershell
 scoop bucket add ctaverna https://github.com/ctaverna/scoop-bucket
-scoop install repolapse                        # Windows
+scoop install repolapse
+```
+
+Use [Windows Terminal](https://aka.ms/terminal); the old console window is not supported.
+
+### Any system: Go
+
+```bash
 go install github.com/ctaverna/repolapse/cmd/repolapse@latest
 ```
 
-Or download a binary for your system from the
-[releases page](https://github.com/ctaverna/repolapse/releases), check it against `checksums.txt`,
-and put it anywhere on your `PATH`. It is a single static file. On macOS, a file downloaded by
-hand needs `xattr -d com.apple.quarantine repolapse` once, because it is not notarized (Homebrew
-does this for you).
+You need Go 1.24 or later. The binary goes to `$(go env GOPATH)/bin`, which must be on your `PATH`.
 
-You also need [Git](https://git-scm.com) on your `PATH`: repolapse runs it to read the history.
+### Any system: a downloaded binary
+
+Download the archive for your system from the
+[releases page](https://github.com/ctaverna/repolapse/releases), check it against `checksums.txt`,
+and put the file anywhere on your `PATH`. It is a single static file.
+
+On macOS, a file downloaded by hand needs this once, because it is not notarized (Homebrew does
+it for you):
+
+```bash
+xattr -d com.apple.quarantine repolapse
+```
 
 ## Try it
 
@@ -88,7 +118,21 @@ repolapse snapshot --summary go                         # the picture that stays
 It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the replay, plus
 `--size WIDTHxHEIGHT` (default `120x40`).
 
+### Numbers only
+
+`repolapse stats` prints the size of a history without drawing anything: commits, authors, files
+and the first and last commit. It takes `--since` and `--until`. Use it to choose a window before a
+replay.
+
+```bash
+repolapse stats --since 2010-01-01T00:00:00 --until 2012-03-29T00:00:00 go
+```
+
 ## What you see
+
+How to read the picture, in one line each: a building is a directory, a floor is a number of files
+(the ruler beside the city says how many), a lit window is a commit, and its colour is the author's
+colour on the billboard.
 
 - **The city.** Every directory is a building. A big directory is split into its subdirectories;
   small ones share a building, so there are about twenty in all (twelve to thirty for unusual
@@ -122,6 +166,8 @@ It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the repl
 - **The whole history is read before the replay starts**, and kept in memory. Go's, 69,000 commits,
   takes about five seconds on a laptop. For a history of millions of commits, replay a window with
   `--since` and `--until`.
+- **The sky is not a measure.** Its clock only moves forward, so it cannot show the real hour of
+  every commit; it follows them loosely. Read the time in the header, not in the sky.
 - **Small terminals.** Under 40×14 the picture is replaced by a message; under 60 columns there
   is no billboard.
 - **Colours look wrong?** Try `--color 256` or `--color 16`. `NO_COLOR=1` draws with characters only.

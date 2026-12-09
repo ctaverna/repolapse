@@ -1,7 +1,7 @@
 # Releasing
 
 A release is made by pushing a tag. The workflow in `.github/workflows/release.yml` runs
-[GoReleaser](https://goreleaser.com) with the configuration in `.goreleaser.yaml`, which:
+[GoReleaser](https://goreleaser.com) with the configuration in `.github/goreleaser.yaml`, which:
 
 1. runs `go vet` and `go test` again on the tagged commit;
 2. builds a static binary (no cgo) for macOS, Linux and Windows, on `amd64` and `arm64`;
@@ -33,7 +33,7 @@ A release is made by pushing a tag. The workflow in `.github/workflows/release.y
 - In *Actions → Release → Run workflow*, run it on a branch. It builds all six archives and keeps
   them for three days as the artifact `repolapse-snapshot`, to download and try on real Linux and
   Windows machines. Nothing is published.
-- On your own machine: `goreleaser release --snapshot --clean`. The result is in `dist/`.
+- On your own machine: `goreleaser release --snapshot --clean --config .github/goreleaser.yaml`. The result is in `dist/`.
 - Every pull request runs `goreleaser check`, so a broken configuration is found early.
 
 ## Rehearse with a pre-release
@@ -83,7 +83,7 @@ The binary is not signed with an Apple Developer ID and not notarized, so macOS 
 that was downloaded by hand:
 
 - The Homebrew cask removes the quarantine mark from the binary after install
-  (the `hooks` of `homebrew_casks` in `.goreleaser.yaml`).
+  (the `hooks` of `homebrew_casks` in `.github/goreleaser.yaml`).
 - Whoever downloads an archive from the release page runs
   `xattr -d com.apple.quarantine repolapse` (it is in the notes of every release).
 
