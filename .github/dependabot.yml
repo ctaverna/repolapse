@@ -1,0 +1,18 @@
+version: 2
+
+updates:
+  # The actions the workflows use, including the one that publishes releases.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Update action"
+
+  # The Go modules.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Update module"

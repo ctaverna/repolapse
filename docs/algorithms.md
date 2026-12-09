@@ -1,0 +1,205 @@
+# How the city is computed
+
+This page describes the logic behind the skyline, with no drawing involved: how a Git history
+becomes buildings, a pace and a camera, and how `--plain` prints it. The code is in
+`internal/history`, `internal/plan`, `internal/scene/skyline` and `internal/plain`.
+
+```
+git ──► history.Load ──► plan.Build ──► skyline.City ──► plain.Write
+        commits and      fixed set of    frame by frame:   text
+        file changes     buildings       files, states,
+                                         scale
+```
+
+## 1. Reading the history (`internal/history`)
+
+- One `git log` gives the commits in replay order (oldest first), with author, date and
+  committer time. Authors are counted as `git shortlog -sn` counts them, so a `.mailmap` is
+  honoured.
+- One `git diff-tree --stdin` gives, for every commit, the files it adds, modifies and deletes.
+  Each commit is diffed against the **previously replayed commit**, not against its parent. For
+  a linear history the two are the same; for merges this keeps the replayed tree equal to the real
+  tree of every commit.
+- The program writes the list of commits to `git` and reads the answer at the same time, so large
+  histories do not deadlock.
+- `--since` cuts into the middle of a history: the parent's tree becomes the list of files that
+  exist before the first commit (`History.Initial`).
+
+## 2. Choosing the buildings (`internal/plan`)
+
+The plan is computed once, from the whole history, and never changes. Buildings therefore do not
+jump around as files come and go.
+
+1. **Peaks.** For every directory, the plan records the most files it ever held, in the subtree
+   and directly inside it. Peaks are sampled every `max(1, n/400)` commits, so a directory that
+   exists only for a moment (added and deleted again) does not get a building.
+2. **Threshold search.** A threshold `T` starts at the peak of the whole repository and shrinks by
+   a factor of 1.12 at each try. For each `T` the tree is cut, and the plan whose number of
+   buildings is closest to 20 wins. Plans outside 12 to 30 buildings lose against any plan inside
+   that range. The search stops when a threshold gives more than 34 buildings.
+3. **Cutting the tree with `T`.**
+   - A directory heavier than `T` that has subdirectories is split into them. If it also holds
+     files directly, those become a separate `dir/*` building.
+   - A leaf lighter than 30% of `T` is "small". Small leaves with the same parent (the top of the
+     repository counts as a parent) are packed, in name order, into groups of at most `T` files. A
+     group heavy enough becomes a building named `parent/[first..last]` (or `parent/(other)` when
+     it is the only one; at the top of the repository, `[first..last]` and `(other)`).
+   - What is left over, from every parent, is packed again across parents, into buildings named
+     `misc/[first..last]` or `misc/(other)`. A remainder lighter than any building joins the last
+     of those, and is the `suburbs` building only when there is nothing to join. So `suburbs`
+     is never the tallest building: it holds at most a remainder.
+4. **Order.** Buildings are sorted by district (the directory that contains them), then by name;
+   `suburbs` is last, so neighbourhoods stand together.
+5. **Lookup.** A path belongs to the `dir/*` building of its own directory if there is one;
+   otherwise to the building of the nearest enclosing directory; otherwise to the last building.
+
+Wherever the order of a set could change the result, the code sorts explicitly, so the plan is
+the same on every run.
+
+## 3. The pace (`Schedule`)
+
+The replay has `round(duration × fps)` frames. `Schedule` says, for each frame, how many commits
+have been applied by its end.
+
+- Time is shared equally between commits.
+- A silence of more than seven days between two commits adds a bonus of
+  `log10(days) × max(1, n/250)`, so long pauses stay on screen a little. The total bonus is scaled
+  down if it would exceed a quarter of the number of commits.
+- The schedule never decreases, applies at least one commit at the first frame, and ends at the
+  total number of commits.
+
+## 4. The city (`skyline.City`)
+
+`Update(frame)` always advances the state, whether or not the frame is drawn later, so skipping a
+frame never changes the animation.
+
+- Every commit is applied exactly once. A deleted file leaves its building; an added or modified
+  file that the city did not know yet counts as new.
+- A building moves through four states: empty, build (about 1.6 seconds), up, demo (about 1.2
+  seconds). Building and demolishing events are recorded for the renderer.
+- A building that groups sibling directories is named after its largest member at this moment,
+  with a `+` when it has company. The name changes only when another member exceeds the current
+  one by 25% plus two files.
+
+## 5. The camera (`camera.go`)
+
+The camera is the scale: how many files make one floor. It is kept in hundredths of a file.
+
+- It **never decreases**, and grows by **at most 25%** from one frame to the next.
+- Below four files per floor it moves in quarters, from four up in whole numbers. These values
+  are exact in floating point, so `ceil(files / scale)` gives the same number whether it is
+  computed with integers or with floating point.
+- When the tallest building would not fit in the available floors, the target scale rises to the
+  next round value (1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, ...) at which that building
+  fills 80% of the height. The scale then moves toward the target at 5% to 12% per frame, faster
+  the more the city overflows, and never closes the whole gap in one frame.
+- If the cause of a pull-back disappears (say, a directory of 581 files that lived for one day),
+  the target settles on the next round value instead of going all the way.
+- When the replay starts in the middle of a history, the first scale frames the city that
+  already exists.
+
+The camera exposes whether a pull-back is in progress and how far it has come. It never produces
+text: showing the zoom is the job of the renderer.
+
+## 6. Plain output (`internal/plain`)
+
+`--plain` prints every frame as text, at a fixed geometry of 120 by 40 cells (which decides the
+number of floors available, 22). The format:
+
+```
+FRAME <n> COMMIT <i>/<total> <YYYY-MM-DD> <short-hash>
+SCALE <files-per-floor>
+BUILDING <name>\t<files>\t<floors>      one per standing building
+AUTHOR <name>\t<commits>                the ten busiest, most first
+<empty line>
+...
+SUMMARY
+AUTHOR <name>\t<commits>                every author, most first
+TOTAL files=<n> commits=<n>
+```
+
+The output has no escape sequences and is deterministic. It is also the contract the tests check:
+file totals equal `git ls-tree`, author counts equal `git shortlog -sn`, the scale never goes
+down and never grows more than 25% in a frame, and every building has `ceil(files / scale)`
+floors.
+
+## 7. Drawing (`internal/cell`, `internal/out/term`, `internal/scene/skyline`)
+
+The picture is a grid of character cells (a rune, a foreground and a background colour).
+`City.Render(frame)` fills a grid; `term.Encode` turns the grid into ANSI text. `Render` only
+reads: everything that moves is moved by `Update`, and what depends on the frame number alone
+(the twinkling of stars, the cars) is a function of it, with randomness from a fixed seed. The
+same state and frame always give the same picture, and drawing a frame or not changes nothing.
+
+- **Cells.** Writes outside the grid, or above a clipping row, do nothing. Wide characters take two
+  cells and are never drawn half; combining marks take none. Characters of ambiguous width (the
+  blocks the skyline is made of) count as one column whatever the locale.
+- **Colour.** True colour, 256, 16, or none (`NO_COLOR`, or output that is not a terminal). The
+  reduction to 256 and 16 colours picks the nearest entry by squared distance in RGB. One style
+  sequence is written per run of equal colours.
+- **Sky.** The sky has a clock of its own, which runs toward the time of day of a commit just
+  ahead of it. It never runs backward while the replay plays, and the luminance of its zenith and
+  horizon changes by at most 8 (on 0 to 255) per frame, so it does not flicker. Sunrise and sunset
+  follow the season and move by at most 0.1 hour per frame; the clock moves with them. Night and
+  noon have a constant colour, so the clock crosses them at once; dawn and dusk take about a
+  second. The commit on show (ticker, billboard, date) is, among those applied in the frame, the
+  one whose time of day best matches the sky.
+- **Towers.** A tower is `files / scale` floors tall, drawn to an eighth of a row with partial
+  block characters, so that a change of scale is a smooth shrink. Height, position and the
+  width of the slot a building gets ease toward their targets in `Update`. While the camera
+  pulls back, a tower that has not gained a file never grows. The look of a tower (one of six
+  roofs, one of four window patterns, width, tone) comes from a hash of its name. A roof is a
+  solid silhouette (flat with a unit, antenna, stepped crown, penthouse, sloped crown, telecom
+  mast), in the colour of the tower or in steel, on a slab that takes the rest of the body's top row, so it is always joined to the tower
+  and never floats above a partial block. Windows light in
+  the colour of the author of a commit, at a place fixed by the file's path in relative terms, so
+  that they move with the tower when the camera pulls back, and fade in about 1.6 seconds. New
+  files flash brighter, deleted files flash red. Buildings under construction show scaffolding
+  and, at most one per 40 columns, a crane; demolished ones show rubble.
+- **Zoom cue.** There is no caption. The pull-back is seen against something fixed to the world: a
+  grid of faint dashed lines across the sky at round numbers of files (1, 2, 5, 10, 20, ...), and
+  a ruler of ticks beside the first tower, with numbers when there is room. A line at `k` files
+  stands `k * 100 / scale` rows above the street, so it sinks toward the street as the scale
+  grows, as a tower of `k` files does. Levels cross-fade when their lines get closer than three
+  rows. The cue comes in over three frames, is at full strength while the camera moves, and fades
+  out over eight frames after it arrives. It is drawn behind the towers, and uses at most about
+  11% of the cells.
+- **Text.** The header (name, commit count, date, clock, files and buildings, building news), the
+  names under the towers (centred, shortened to fit, never touching, with a bracket for each
+  district), the billboard of the ten busiest authors (the author on show is marked even outside
+  the top ten), the ticker and, after the replay, a summary. A screen narrower than 60 columns has
+  no billboard; below 40 by 14 the picture is one line saying the terminal is too small.
+
+`repolapse snapshot` draws one frame of the replay, to look at it: `--frame N` or `--at DATE`,
+`--size WxH`, `--color MODE`, and `--summary` for the picture that stays at the end.
+
+## 8. The player (`internal/out/player`, `cmd/repolapse`)
+
+`repolapse REPO` plays the replay when its output is a terminal (and `--plain` is not given).
+
+- **Screen.** It enters the alternate screen, hides the cursor and turns off line wrapping, and
+  draws each picture from the top-left corner in one write. When it ends, quits, is interrupted,
+  fails to write, or panics, it puts everything back, once; a panic is reported after that.
+- **Time.** Frame `n` is drawn no earlier than `(n-1)` periods after the start, so the replay takes
+  `--duration` seconds whatever the machine. The city is updated at every frame; a frame that is
+  more than two periods late is not drawn, so a slow terminal skips pictures but never changes
+  what later pictures look like. After the last frame the last picture is held for three seconds
+  with the summary on it.
+- **Keys.** With a terminal as input the player reads keys in raw mode, without echo: `q` or `Q`
+  quits (exit code 0), Ctrl+C interrupts (exit code 130). Esc and arrow keys do nothing. SIGINT and
+  SIGTERM interrupt too.
+- **Size.** The size of the terminal is read at every frame. When it changes the city re-lays
+  itself out (towers glide to their new places), the screen is cleared once, and the replay goes
+  on in time. Under 40 by 14 the picture is a one-line message.
+- **Colour.** `--color auto|truecolor|256|16|none`; `auto` uses `COLORTERM`, `TERM` and Windows
+  Terminal, and none when `NO_COLOR` is set. On Windows the console is switched to virtual
+  terminal processing and put back afterwards.
+- **End.** After leaving the alternate screen, a finished replay prints one line: repository,
+  commits, authors, files and buildings.
+
+## Known limits
+
+- All file changes are held in memory. This is fine for histories like Go's (about 70,000 commits
+  in the full clone), but a streaming mode would be needed for the very largest ones, such as the
+  Linux kernel's.
+- On histories with many merge commits, loading is slower: the time is spent in `git`, not here.
