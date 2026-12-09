@@ -308,7 +308,8 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v (run with -update to create it)", err)
 			}
-			if got != string(want) {
+			// A checkout on Windows may have turned line ends into "\r\n".
+			if got != strings.ReplaceAll(string(want), "\r\n", "\n") {
 				t.Errorf("the output differs from %s (run with -update after checking the change)\n--- got\n%s", path, got)
 			}
 		})

@@ -96,8 +96,10 @@ func TestGoldenFrames(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v (run with -update to create it)", err)
 			}
-			if got != string(want) {
-				t.Errorf("the frames differ from %s (run with -update after checking the change)\n%s", path, firstDifference(string(want), got))
+			// A checkout on Windows may have turned line ends into "\r\n".
+			wantText := strings.ReplaceAll(string(want), "\r\n", "\n")
+			if got != wantText {
+				t.Errorf("the frames differ from %s (run with -update after checking the change)\n%s", path, firstDifference(wantText, got))
 			}
 		})
 	}
