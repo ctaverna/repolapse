@@ -109,6 +109,24 @@ func TestReplayErrors(t *testing.T) {
 	}
 }
 
+func TestVersionString(t *testing.T) {
+	saved := version
+	defer func() { version = saved }()
+
+	version = "1.2.3"
+	if got := versionString(); got != "1.2.3" {
+		t.Errorf("a version set at build time = %q", got)
+	}
+	// Without one, a test binary has no module version either, so it says dev.
+	version = "dev"
+	if got := versionString(); got != "dev" && !strings.HasPrefix(got, "0") {
+		t.Errorf("without a version = %q", got)
+	}
+	if strings.HasPrefix(versionString(), "v") {
+		t.Errorf("the version has a leading v: %q", versionString())
+	}
+}
+
 func TestVersionFlag(t *testing.T) {
 	code, out, _ := runCmd("--version")
 	if code != 0 || !strings.HasPrefix(out, "repolapse ") {

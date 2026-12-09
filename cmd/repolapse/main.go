@@ -8,6 +8,8 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime/debug"
+	"strings"
 	"syscall"
 
 	"golang.org/x/term"
@@ -19,15 +21,33 @@ import (
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
 )
 
-// version is overridden at build time:
+// version is overridden at build time, by the release build:
 //
-//	go build -ldflags "-X main.version=v0.1.0" ./cmd/repolapse
+//	go build -ldflags "-X main.version=0.1.0" ./cmd/repolapse
+//
+// When it is not (a build from a clone, or go install), versionString asks
+// the Go toolchain what it recorded.
 var version = "dev"
 
 const (
 	defaultDuration = 60.0
 	defaultFPS      = 12
 )
+
+// versionString is the version to show: the one set at build time, or the
+// module version that go install recorded (without the leading "v", to read
+// the same as the release's), or "dev".
+func versionString() string {
+	if version != "dev" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		if v := bi.Main.Version; v != "" && v != "(devel)" {
+			return strings.TrimPrefix(v, "v")
+		}
+	}
+	return version
+}
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -63,7 +83,7 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *showVersion {
-		printf(stdout, "repolapse %s\n", version)
+		printf(stdout, "repolapse %s\n", versionString())
 		return 0
 	}
 	if len(rest) != 1 {
