@@ -129,7 +129,9 @@ It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the repl
 ## Plain mode
 
 `--plain` prints every frame as text: the format a program can read, and handy for tests. There
-are no escape sequences.
+are no escape sequences. Names that come from the repository (authors, directories) can hold
+anything, so control characters in them (an escape, a bell, a tab, a line break) are written as
+spaces: a repository cannot send commands to your terminal, and cannot break the format.
 
 ```
 FRAME <n> COMMIT <i>/<total> <YYYY-MM-DD> <short-hash>

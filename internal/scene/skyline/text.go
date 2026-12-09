@@ -8,9 +8,17 @@ import (
 	"github.com/ctaverna/repolapse/internal/cell"
 )
 
-// clean turns anything that cannot be printed (control characters, line
-// breaks) into a space, so that a commit subject or a name cannot break the
-// picture.
+// Clean turns anything that cannot be printed into a space: control
+// characters (escape, bell, tab, line breaks), and the invisible characters
+// that change the direction of text. Names, subjects and paths come from the
+// repository, which can be someone else's: whatever the program writes to a
+// terminal from them goes through here, so that a repository cannot send
+// commands to the terminal of whoever replays it.
+func Clean(s string) string {
+	return clean(s)
+}
+
+// clean is Clean.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {

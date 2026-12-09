@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ctaverna/repolapse/internal/history"
+	"github.com/ctaverna/repolapse/internal/scene/skyline"
 )
 
 // runStats is a development command: it loads a history and prints what it
@@ -42,12 +43,12 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	elapsed := time.Since(start)
 
 	first, last := h.Commits[0], h.Commits[len(h.Commits)-1]
-	printf(stdout, "repository: %s\n", h.Repo)
+	printf(stdout, "repository: %s\n", skyline.Clean(h.Repo))
 	printf(stdout, "commits:    %d\n", len(h.Commits))
 	printf(stdout, "authors:    %d\n", len(h.Authors()))
 	printf(stdout, "files:      %d at the last commit (%d before the first)\n", len(h.Files()), len(h.Initial))
-	printf(stdout, "first:      %s %s  %s\n", first.Date, first.Short, first.Subject)
-	printf(stdout, "last:       %s %s  %s\n", last.Date, last.Short, last.Subject)
+	printf(stdout, "first:      %s %s  %s\n", first.Date, first.Short, skyline.Clean(first.Subject))
+	printf(stdout, "last:       %s %s  %s\n", last.Date, last.Short, skyline.Clean(last.Subject))
 	printf(stdout, "loaded in:  %v\n", elapsed.Round(time.Millisecond))
 	return 0
 }
