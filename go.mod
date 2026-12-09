@@ -1,10 +1,10 @@
 module github.com/ctaverna/repolapse
 
-go 1.24
+go 1.26.0
 
 require (
 	github.com/mattn/go-runewidth v0.0.31
-	golang.org/x/sys v0.33.0
+	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.32.0
 )
 
