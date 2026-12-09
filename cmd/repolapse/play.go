@@ -137,7 +137,7 @@ func readKeys(in io.Reader) <-chan byte {
 
 // summaryLine is what is printed when a replay ends.
 func summaryLine(name string, c *skyline.City) string {
-	return name + ": " + groupDigits(c.Total()) + " commits, " + groupDigits(len(c.Authors(0))) +
+	return skyline.Clean(name) + ": " + groupDigits(c.Total()) + " commits, " + groupDigits(len(c.Authors(0))) +
 		" authors, " + groupDigits(c.FileCount()) + " files in " + strconv.Itoa(len(c.Standing())) + " buildings."
 }
 

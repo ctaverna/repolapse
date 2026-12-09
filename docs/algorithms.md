@@ -118,7 +118,12 @@ AUTHOR <name>\t<commits>                every author, most first
 TOTAL files=<n> commits=<n>
 ```
 
-The output has no escape sequences and is deterministic. It is also the contract the tests check:
+The output has no escape sequences and is deterministic. Names that come from the repository
+(authors, building names) go through `skyline.Clean`, which turns control characters, and the
+invisible characters that change the direction of text, into spaces: a repository is someone
+else's data, and must not be able to send commands to the terminal of whoever replays it, or to
+break the tab-separated format. The text drawn on the picture is safe by another route: a control
+character has no width, so the cell grid never holds one. It is also the contract the tests check:
 file totals equal `git ls-tree`, author counts equal `git shortlog -sn`, the scale never goes
 down and never grows more than 25% in a frame, and every building has `ceil(files / scale)`
 floors.
