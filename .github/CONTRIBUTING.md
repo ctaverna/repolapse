@@ -11,7 +11,7 @@ You need Go 1.24 or later and Git.
 go build -o repolapse ./cmd/repolapse
 go vet ./...
 gofmt -l .                 # prints nothing when the code is formatted
-golangci-lint run ./...    # the CI uses v2.15.0
+golangci-lint run --config .github/golangci.yml ./...    # the CI uses v2.15.0
 go test ./...
 ```
 
@@ -62,4 +62,4 @@ Releases are made by the maintainer; see `docs/releasing.md`.
 
 ## License
 
-By contributing you agree that your work is under the [MIT license](LICENSE) of the project.
+By contributing you agree that your work is under the [MIT license](../LICENSE) of the project.

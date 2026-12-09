@@ -45,6 +45,7 @@ jobs:
         with:
           # Fixed, so that a new release of the linter does not break a build that did not change.
           version: v2.15.0
+          args: --config=.github/golangci.yml
 
   # The release configuration is checked on every change, so that it is not found broken
   # on the day of a release.
@@ -61,6 +62,6 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: check
+          args: check --config .github/goreleaser.yaml
         env:
           TAP_GITHUB_TOKEN: "unused: nothing is published"
