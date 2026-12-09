@@ -1,97 +1,135 @@
 # repolapse
 
+[![CI](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml/badge.svg)](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Replay the history of any Git repository as a city skyline, in your terminal.
 
 ![Forty years of Go in eight seconds: the city grows from a single building site in 1972 to a skyline in 2012, while the camera pulls back](docs/go-1972-2012.gif)
 
 Every directory is a building. As the commits play, buildings rise, windows light up in the
 colour of whoever is working there, new districts go up under scaffolding, and the camera pulls
-back as the city outgrows the screen. The sky follows the time of day of each commit. No browser,
-no server: one Python file, reading `git log`.
+back as the city outgrows the screen. No browser, no server: one binary, reading `git log`.
 
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
 2012), sped up eight times.*
 
-## Try it
-
-You need [uv](https://docs.astral.sh/uv/) and a terminal of at least 80×24 (120×40 looks best).
+## Install
 
 ```bash
-git clone https://github.com/ctaverna/repolapse.git
-uv run repolapse/repolapse.py /path/to/any/repo
+brew install ctaverna/tap/repolapse            # macOS, Linux
+scoop bucket add ctaverna https://github.com/ctaverna/scoop-bucket
+scoop install repolapse                        # Windows
+go install github.com/ctaverna/repolapse/cmd/repolapse@latest
 ```
 
-`uv` installs the only dependency, [rich](https://github.com/Textualize/rich), on the first run.
-Ctrl+C exits.
+Or download a binary for your system from the
+[releases page](https://github.com/ctaverna/repolapse/releases), check it against `checksums.txt`,
+and put it anywhere on your `PATH`. It is a single static file. On macOS, a file downloaded by
+hand needs `xattr -d com.apple.quarantine repolapse` once, because it is not notarized (Homebrew
+does this for you).
+
+You also need [Git](https://git-scm.com) on your `PATH`: repolapse runs it to read the history.
+
+## Try it
+
+```bash
+repolapse /path/to/any/repo
+```
+
+The replay takes 60 seconds. The last picture then stays on screen for three seconds, with a
+summary on it. Press `q` to quit at any time; Ctrl+C works too.
+
+You need a terminal of at least 80×24 (120×40 looks best) and, for the full colours, one with true
+colour support. On Windows, use [Windows Terminal](https://aka.ms/terminal); the old console
+window is not supported.
+
+Some histories worth watching (each name is a local clone of that project):
+
+```bash
+repolapse go --until 2012-03-29T00:00:00          # Go, up to Go 1.0
+repolapse vim                                     # Bram Moolenaar, then the community
+repolapse cpython --until 2000-01-01T00:00:00     # Guido van Rossum in the 1990s
+repolapse sqlite --until 2010-01-01T00:00:00      # D. Richard Hipp's first decade
+```
+
+Give dates with a time, as above. `git log --until 2012-03-28` means "28 March at the current time
+of day", so a date-only window can give a different number of commits depending on when you run it.
+
+## Options
+
+```
+repolapse [options] REPO
+```
 
 | Option | Default | What it does |
 |---|---|---|
-| `--since`, `--until` | whole history | the window to replay, passed to `git log` |
-| `--duration SECONDS` | 60 | length of the replay; the final city then stays on screen for three seconds with a summary |
-| `--fps N` | 12 | frame rate |
-| `--plain` | | print the frames as text instead of drawing them (also when the output is not a terminal) |
+| `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
+| `--duration SECONDS` | 60 | length of the replay |
+| `--fps N` | 12 | frames per second |
+| `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
+| `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
+| `--version` | | print the version |
 
-Some histories worth watching:
+Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
+whatever way the program ends. If you resize the window, the city adjusts and the replay goes on.
+
+### One frame
+
+`repolapse snapshot` draws a single frame of the replay, handy for looking at a moment of a
+history without waiting for it, or for putting a picture in a document:
 
 ```bash
-uv run repolapse.py go --until 2012-03-29T00:00:00          # Go, up to Go 1.0
-uv run repolapse.py vim                                    # Bram Moolenaar, then the community
-uv run repolapse.py cpython --until 2000-01-01T00:00:00    # Guido van Rossum in the 1990s
-uv run repolapse.py sqlite --until 2010-01-01T00:00:00     # D. Richard Hipp's first decade
+repolapse snapshot --at 2012-01-05 go                   # the first frame on or after a date
+repolapse snapshot --frame 300 --size 100x30 go         # frame 300, on a 100×30 screen
+repolapse snapshot --summary go                         # the picture that stays at the end
 ```
 
-(Each name is a local clone of that project.)
+It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the replay, plus
+`--size WIDTHxHEIGHT` (default `120x40`).
 
-A tip: give dates with a time, as above. `git log --until 2012-03-28` means "28 March at the
-current time of day", so a date-only window can give a different number of commits depending on
-when you run it.
+## What you see
 
-## Where it comes from
+- **The city.** Every directory is a building. A big directory is split into its subdirectories;
+  small ones share a building, so there are about twenty in all (twelve to thirty for unusual
+  repositories). The plan is made once, from the whole history, so buildings never jump around as
+  files come and go. A building that holds several directories is named after the biggest of them
+  at that moment.
+- **Floors are files.** The scale is files per floor, and it never goes down. When the tallest
+  building would not fit, the camera pulls back by at most 25% a frame and every building gets
+  shorter. There is no caption for it: you see it against faint horizontal lines in the sky and a
+  ruler of ticks beside the city, at round numbers of files, which sink as the city shrinks.
+- **Windows are commits.** A commit lights windows in the colour of its author. A new file flashes
+  bright; a deleted one flashes red before going dark. Buildings that appear go up under
+  scaffolding (and a crane, where there is room); buildings that empty out come down in rubble.
+- **The sky.** It runs through day and night as the replay goes, following the times of day of the
+  commits loosely and smoothed so that it never flashes. It is scenery, not data: the real date
+  and time of the commit on show are in the header.
+- **The text.** The header shows the repository, the commit count, the date, the clock and the
+  number of files and buildings; a billboard lists the ten busiest authors; the ticker at the
+  bottom shows the commit on show. Every commit is applied exactly once, and long silences in a
+  history get a little extra screen time, so that early, sparse years stay readable.
 
-repolapse started as a benchmark. I asked five open-weight models on Amazon Bedrock to write this
-program from the same brief, with one round of code review, and wrote about it in [*"Amazon Ergo vs 4
-open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/). The brief, the reviews, the harness and
-every model's program are in
-[repolapse-lab](https://github.com/ctaverna/repolapse-lab/tree/2026-12-ergo-open-weight/benchmarks/2026-12-ergo-open-weight).
-
-**This first version is the program Amazon Ergo 1.0 wrote, after the review**, as it came out of
-the test: the only changes are the file name and the program name in two error messages. It
-passes every check of the benchmark on Go's history. From here on it is an ordinary open-source
-project, and the code will change.
-
-## How it works
-
-- **The city plan is fixed.** The whole history is read first, and the final directory tree is cut
-  into about 18 buildings (12 to 30 for unusual repositories): big directories are split into
-  subdirectories, small top-level ones share a `suburbs` building, files at the root go into a
-  `root` building. Buildings do not jump around as files come and go. A building's label is the
-  deepest directory that currently holds all its files.
-- **Floors are files.** The scale is files per floor, and it never goes down: when the tallest
-  building reaches the top of the screen, the camera pulls back, by at most 25% per frame, and
-  every building gets shorter.
-- **Windows are commits.** A commit lights up a sparse sample of windows in its author's colour,
-  which fade over about a second and a half. Added files flash as new construction, deleted ones
-  flash before going dark.
-- **The sky is the clock.** Each commit's local time of day sets the sky, smoothed so that
-  commits hours apart do not make it flash between night and day.
-- **The pace eases in.** The early, sparse years get more screen time than the busy later ones;
-  every commit is applied exactly once, and the last one lands on the last frame.
+[`docs/algorithms.md`](docs/algorithms.md) explains how all of this is computed.
 
 ## Good to know
 
-- **Authors are counted as Git writes them**, like `git shortlog -sn`: someone who committed under
+- **It never reads file contents**, only commits and trees (`git log`, `git diff-tree`,
+  `git ls-tree`). A blobless clone (`git clone --filter=blob:none`) is enough, and much smaller;
+  repolapse does not make Git fetch anything from it.
+- **Authors are counted as Git counts them**, like `git shortlog -sn`: someone who committed under
   two spellings appears twice, unless the repository has a `.mailmap`.
-- **Histories with many merges are slow to load.** For every merge commit, this version runs a
-  separate `git diff`, before the replay starts. A few hundred merges mean a wait of a minute
-  (the first year of Git: 184 merges, about 70 seconds on a laptop); thousands of merges mean
-  many minutes. Histories with few merges load in seconds. This is the first thing to fix.
-- The program reads only `git log`, `git diff` and `git ls-tree`, never file contents, so a
-  blobless clone (`git clone --filter=blob:none`) is enough, and much smaller.
+- **The whole history is read before the replay starts**, and kept in memory. Go's, 69,000 commits,
+  takes about five seconds on a laptop. For a history of millions of commits, replay a window with
+  `--since` and `--until`.
+- **Small terminals.** Under 40×14 the picture is replaced by a message; under 60 columns there
+  is no billboard.
+- **Colours look wrong?** Try `--color 256` or `--color 16`. `NO_COLOR=1` draws with characters only.
 
 ## Plain mode
 
-`--plain` prints every frame as text: the format the benchmark's checker reads, and handy for
-tests.
+`--plain` prints every frame as text: the format a program can read, and handy for tests. There
+are no escape sequences.
 
 ```
 FRAME <n> COMMIT <i>/<total> <YYYY-MM-DD> <short-hash>
@@ -100,7 +138,48 @@ BUILDING <name>\t<files>\t<floors>
 AUTHOR <name>\t<commits>
 ```
 
-followed by `SUMMARY`, every author, and `TOTAL files=... commits=...`.
+Each frame has one `BUILDING` line per standing building and up to ten `AUTHOR` lines. After the
+last frame come `SUMMARY`, every author, and `TOTAL files=... commits=...`. The geometry is fixed
+at 120×40, which decides how many floors fit.
+
+## Where it comes from
+
+repolapse started as a benchmark. I asked five open-weight models on Amazon Bedrock to write this
+program from the same brief, with one round of code review, and wrote about it in
+[*"Amazon Ergo vs 4 open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/).
+The brief, the reviews, the harness and every model's program are in
+[repolapse-lab](https://github.com/ctaverna/repolapse-lab/tree/2026-12-ergo-open-weight/benchmarks/2026-12-ergo-open-weight).
+
+The first version was the single Python file that Amazon Ergo 1.0 wrote in that test; it is
+tagged [`v0-python-ergo`](https://github.com/ctaverna/repolapse/tree/v0-python-ergo). This is a
+rewrite in Go: one static binary that is easy to install, with a history loader that runs one
+`git log` and one `git diff-tree` however many merges there are, and tests for every part.
+
+## Building and testing
+
+```bash
+git clone https://github.com/ctaverna/repolapse.git
+cd repolapse
+go build -o repolapse ./cmd/repolapse
+go test ./...
+```
+
+You need Go 1.24 or later and Git. The binary is built with `CGO_ENABLED=0` and runs on macOS,
+Linux and Windows.
+
+Some tests are off until you give them something to read:
+
+| Variable | What it enables |
+|---|---|
+| `REPOLAPSE_TEST_GO_REPO` | tests on the history of Go, up to Go 1.0: set it to a clone of [golang/go](https://github.com/golang/go) |
+| `REPOLAPSE_CHECK_PLAIN` | the benchmark's checker, `check_plain.py` from repolapse-lab (needs the one above and `python3`) |
+| `REPOLAPSE_PNG_DIR` | writes frames, a pull-back and the roofs as PNG files, to look at (needs the first one for the frames) |
+
+`go test ./internal/scene/skyline -run Golden -update` rewrites the golden frames after a change
+you meant to make.
+
+Bug reports and ideas are welcome as issues. How releases are made is in
+[`docs/releasing.md`](docs/releasing.md).
 
 ## License
 
