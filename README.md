@@ -9,7 +9,8 @@ Replay the history of any Git repository as a city skyline, in your terminal.
 
 Every directory is a building. As the commits play, buildings rise, windows light up in the
 colour of whoever is working there, new districts go up under scaffolding, and the camera pulls
-back as the city outgrows the screen. No browser, no server: one binary, reading `git log`.
+back as the city outgrows the screen. One binary, reading `git log`; no server. A history can also
+be shared as a file and played in the browser (see below).
 
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
 2012), in about eight seconds. A normal replay lasts 60 seconds.*
@@ -159,6 +160,20 @@ and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the city keeps 
 colours change, because they come from the names. Without it, names and paths are written as they
 are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
+
+### In the browser
+
+A history file plays in a web page too, with the same picture: the program is compiled to
+WebAssembly and runs in your browser, so a file never leaves your machine unless you put it online.
+The player is at <https://ctaverna.github.io/repolapse/play/>. Choose a file, or drop one on the
+page, or give the address of one that is online:
+
+```
+https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
+```
+
+[`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
+`loop`, `embed`), how to put a player in another page, and how to build it.
 
 ## What you see
 
