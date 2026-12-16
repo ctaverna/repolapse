@@ -11,7 +11,7 @@ import (
 
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/out/term"
-	"github.com/ctaverna/repolapse/internal/plan"
+	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
 	"github.com/ctaverna/repolapse/internal/source"
 )
@@ -66,10 +66,9 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = src.Close() }()
 	hist := src.History
-	frames := frameCount(*duration, *fps)
-	city := skyline.New(plan.Build(hist, 0), hist, skyline.Schedule(hist.Commits, frames), *fps)
+	frames := replay.FrameCount(*duration, *fps)
+	city := replay.Build(hist, src.Meta.Name, frames, *fps)
 	city.SetLayout(skyline.NewLayout(w, h))
-	city.SetName(src.Meta.Name)
 
 	target := *frame
 	if *summary {

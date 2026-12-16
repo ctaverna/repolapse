@@ -17,8 +17,7 @@ import (
 	"github.com/ctaverna/repolapse/internal/history"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/plain"
-	"github.com/ctaverna/repolapse/internal/plan"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -123,9 +122,8 @@ func runPlain(repo string, opts source.Options, duration float64, fps int, stdou
 	}
 	defer func() { _ = src.Close() }()
 	h := src.History
-	frames := frameCount(duration, fps)
-	p := plan.Build(h, 0)
-	c := skyline.New(p, h, skyline.Schedule(h.Commits, frames), fps)
+	frames := replay.FrameCount(duration, fps)
+	c := replay.Build(h, "", frames, fps)
 	if err := plain.Write(stdout, c, frames); err != nil {
 		// A closed pipe (`| head`) is not worth a message.
 		if !errors.Is(err, io.ErrClosedPipe) && !isBrokenPipe(err) {
@@ -134,12 +132,6 @@ func runPlain(repo string, opts source.Options, duration float64, fps int, stdou
 		return 1
 	}
 	return 0
-}
-
-// frameCount is the number of frames of a replay: duration times fps, at
-// least one. Halves round to the even number, as Python's round does.
-func frameCount(duration float64, fps int) int {
-	return max(1, int(math.RoundToEven(duration*float64(fps))))
 }
 
 // parseInterspersed parses flags that may come before, between or after the

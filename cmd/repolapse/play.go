@@ -5,15 +5,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"golang.org/x/term"
 
 	"github.com/ctaverna/repolapse/internal/out/player"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
-	"github.com/ctaverna/repolapse/internal/plan"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -45,9 +43,8 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	defer func() { _ = src.Close() }()
 	hist, name := src.History, src.Meta.Name
 
-	frames := frameCount(duration, fps)
-	city := skyline.New(plan.Build(hist, 0), hist, skyline.Schedule(hist.Commits, frames), fps)
-	city.SetName(name)
+	frames := replay.FrameCount(duration, fps)
+	city := replay.Build(hist, name, frames, fps)
 
 	in := os.Stdin
 	interactive := term.IsTerminal(int(in.Fd()))
@@ -94,7 +91,7 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	case player.Interrupted:
 		return exitInterrupted
 	case player.Finished:
-		printf(out, "%s\n", summaryLine(name, city))
+		printf(out, "%s\n", replay.Summary(name, city))
 	}
 	return 0
 }
@@ -129,19 +126,4 @@ func readKeys(in io.Reader) <-chan byte {
 		}
 	}()
 	return ch
-}
-
-// summaryLine is what is printed when a replay ends.
-func summaryLine(name string, c *skyline.City) string {
-	return skyline.Clean(name) + ": " + groupDigits(c.Total()) + " commits, " + groupDigits(len(c.Authors(0))) +
-		" authors, " + groupDigits(c.FileCount()) + " files in " + strconv.Itoa(len(c.Standing())) + " buildings."
-}
-
-// groupDigits writes a number with commas between the thousands.
-func groupDigits(n int) string {
-	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
 }
