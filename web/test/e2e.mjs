@@ -95,11 +95,16 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 // ---- the browser ---------------------------------------------------------------------
 
 const profile = mkdtempSync(join(tmpdir(), 'repolapse-e2e-'));
-const port = 9300 + Math.floor(Math.random() * 500);
+// Port 0: the browser picks a free port and writes it into DevToolsActivePort.
 const proc = spawn(chrome, [
-  '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-crash-reporter', '--hide-scrollbars',
-  `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank',
-], { stdio: 'ignore' });
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-crash-reporter',
+  '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+  `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank',
+], { stdio: ['ignore', 'ignore', 'pipe'] });
+let chromeErr = '';
+proc.stderr.on('data', (d) => { chromeErr = (chromeErr + d).slice(-4000); });
+let exited = null;
+proc.on('exit', (code, signal) => { exited = `${code ?? signal}`; });
 
 async function cleanup() {
   try { proc.kill('SIGKILL'); } catch { /* gone already */ }
@@ -120,12 +125,22 @@ async function waitFor(fn, what, ms = 20000) {
   }
 }
 
-for (let i = 0; ; i++) {
-  try {
-    await fetch(`http://127.0.0.1:${port}/json/version`);
-    break;
-  } catch {
-    if (i > 100) throw new Error('the browser did not start');
+let port;
+{
+  const file = join(profile, 'DevToolsActivePort');
+  const end = Date.now() + 60000;
+  for (;;) {
+    if (existsSync(file)) {
+      const first = readFileSync(file, 'utf8').split('\n')[0].trim();
+      if (first) {
+        port = Number(first);
+        break;
+      }
+    }
+    if (exited !== null || Date.now() > end) {
+      await cleanup();
+      throw new Error(`the browser did not start (${exited === null ? 'timeout' : 'exit ' + exited}):\n${chromeErr}`);
+    }
     await sleep(100);
   }
 }
