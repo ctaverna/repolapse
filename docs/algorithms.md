@@ -11,6 +11,11 @@ git ──► history.Load ──► plan.Build ──► skyline.City ──►
                                          scale
 ```
 
+The history can also come from an `https://` address (`source.Open` clones it into a temporary
+folder first, then reads it the same way) or from a history file written by `repolapse export`
+(`histfile.Decode`, which gives the same `history.History` without Git). Everything after the
+history is the same for the three. See [`history-format.md`](history-format.md).
+
 ## 1. Reading the history (`internal/history`)
 
 - One `git log` gives the commits in replay order (oldest first), with author, date and

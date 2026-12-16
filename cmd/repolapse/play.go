@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"os/signal"
@@ -11,11 +10,11 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/out/player"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/plan"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/source"
 )
 
 // exitInterrupted is the exit code of a process stopped by Ctrl+C.
@@ -25,29 +24,26 @@ const exitInterrupted = 130
 const fallbackW, fallbackH = 120, 40
 
 // runPlay plays the replay in the terminal.
-func runPlay(repo string, opts history.Options, duration float64, fps int, colorFlag string, out *os.File, stderr io.Writer) int {
+func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, out *os.File, stderr io.Writer) int {
 	mode, err := tcolor.ParseMode(colorFlag, os.Getenv, true)
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
 
-	name := repoName(repo)
 	loading := isTerminal(stderr)
 	if loading {
-		printf(stderr, "repolapse: reading the history of %s…", name)
+		printf(stderr, "repolapse: reading the history of %s…", repoName(repo))
 	}
-	hist, err := history.Load(context.Background(), repo, opts)
+	src, err := source.Open(context.Background(), repo, opts)
 	if loading {
 		printf(stderr, "\r\x1b[K") // erase the line
 	}
 	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		if errors.Is(err, history.ErrGitNotFound) {
-			return 127
-		}
-		return 1
+		return loadFailed(stderr, err)
 	}
+	defer func() { _ = src.Close() }()
+	hist, name := src.History, src.Meta.Name
 
 	frames := frameCount(duration, fps)
 	city := skyline.New(plan.Build(hist, 0), hist, skyline.Schedule(hist.Commits, frames), fps)

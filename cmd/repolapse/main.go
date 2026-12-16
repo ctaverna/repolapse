@@ -19,6 +19,7 @@ import (
 	"github.com/ctaverna/repolapse/internal/plain"
 	"github.com/ctaverna/repolapse/internal/plan"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/source"
 )
 
 // version is overridden at build time, by the release build:
@@ -61,6 +62,9 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "stats" {
 		return runStats(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "export" {
+		return runExport(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "snapshot" {
 		return runSnapshot(args[1:], stdout, stderr)
 	}
@@ -74,6 +78,7 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse [options] REPO\n")
 		fs.PrintDefaults()
@@ -103,7 +108,7 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
-	opts := history.Options{Since: *since, Until: *until}
+	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout}
 	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
 		return runPlay(rest[0], opts, *duration, *fps, *color, f, stderr)
 	}
@@ -111,15 +116,13 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 }
 
 // runPlain loads a history and prints its frames as text.
-func runPlain(repo string, opts history.Options, duration float64, fps int, stdout, stderr io.Writer) int {
-	h, err := history.Load(context.Background(), repo, opts)
+func runPlain(repo string, opts source.Options, duration float64, fps int, stdout, stderr io.Writer) int {
+	src, err := source.Open(context.Background(), repo, opts)
 	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		if errors.Is(err, history.ErrGitNotFound) {
-			return 127
-		}
-		return 1
+		return loadFailed(stderr, err)
 	}
+	defer func() { _ = src.Close() }()
+	h := src.History
 	frames := frameCount(duration, fps)
 	p := plan.Build(h, 0)
 	c := skyline.New(p, h, skyline.Schedule(h.Commits, frames), fps)
@@ -164,4 +167,14 @@ func isTerminal(w io.Writer) bool {
 
 func isBrokenPipe(err error) bool {
 	return errors.Is(err, syscall.EPIPE)
+}
+
+// loadFailed prints why a history could not be read and returns the exit
+// status for it.
+func loadFailed(stderr io.Writer, err error) int {
+	printf(stderr, "repolapse: %v\n", err)
+	if errors.Is(err, history.ErrGitNotFound) {
+		return 127
+	}
+	return 1
 }
