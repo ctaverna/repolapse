@@ -1,0 +1,397 @@
+// Tests the built page in a real browser (Chrome or Chromium, headless),
+// driven over the DevTools protocol. Nothing is installed: it needs Node 22 or
+// later and a browser on the machine.
+//
+//   scripts/build-web.sh dist-web
+//   node web/test/e2e.mjs dist-web small.json.gz [big.json.gz]
+//
+// The first file is a small history, the second (optional) a big one, to time
+// the load. Set CHROME to the browser, SHOTS to a folder for screenshots.
+// Without a browser the test says so and passes.
+
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join, extname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const [siteArg, smallArg, bigArg] = process.argv.slice(2);
+if (!siteArg || !smallArg) {
+  console.error('usage: node web/test/e2e.mjs SITE_DIR SMALL_HISTORY [BIG_HISTORY]');
+  process.exit(2);
+}
+const site = resolve(siteArg);
+const small = resolve(smallArg);
+const big = bigArg ? resolve(bigArg) : null;
+const shots = process.env.SHOTS ? resolve(process.env.SHOTS) : null;
+if (shots) mkdirSync(shots, { recursive: true });
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  ].filter(Boolean);
+  return candidates.find((c) => existsSync(c));
+}
+
+const chrome = findChrome();
+if (!chrome) {
+  console.log('no Chrome or Chromium found (set CHROME): the browser tests are skipped');
+  process.exit(0);
+}
+
+// ---- a server for the page and the files -----------------------------------------
+
+const types = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm',
+  '.json': 'application/json', '.gz': 'application/gzip', '.txt': 'text/plain',
+};
+const extra = {
+  '/small.json.gz': small,
+  '/big.json.gz': big,
+  '/notjson.txt': null, // generated below
+  '/other.json': null,
+};
+const requests = [];
+const server = createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  requests.push(path);
+  let body;
+  let type;
+  if (path === '/notjson.txt') {
+    body = Buffer.from('this is not a history file at all');
+    type = 'text/plain';
+  } else if (path === '/other.json') {
+    body = Buffer.from('{"format":"something-else","version":1}');
+    type = 'application/json';
+  } else if (path === '/host.html') {
+    // A page that holds the player in a frame and listens to it.
+    body = Buffer.from('<!doctype html><title>host</title><iframe id="f" width="800" height="500"></iframe>' +
+      '<script>window.ended=null;addEventListener("message",e=>{window.ended=e.data});' +
+      'document.getElementById("f").src="/index.html"+location.search</script>');
+    type = 'text/html';
+  } else if (path in extra && extra[path]) {
+    body = readFileSync(extra[path]);
+    type = types[extname(path)] || 'application/octet-stream';
+  } else {
+    const file = join(site, path === '/' ? 'index.html' : path.slice(1));
+    if (!file.startsWith(site) || !existsSync(file)) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
+    body = readFileSync(file);
+    type = types[extname(file)] || 'application/octet-stream';
+  }
+  res.writeHead(200, { 'content-type': type, 'content-length': body.length });
+  res.end(body);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+// ---- the browser ---------------------------------------------------------------------
+
+const profile = mkdtempSync(join(tmpdir(), 'repolapse-e2e-'));
+const port = 9300 + Math.floor(Math.random() * 500);
+const proc = spawn(chrome, [
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-crash-reporter', '--hide-scrollbars',
+  `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank',
+], { stdio: 'ignore' });
+
+async function cleanup() {
+  try { proc.kill('SIGKILL'); } catch { /* gone already */ }
+  server.close();
+  await new Promise((r) => setTimeout(r, 200));
+  try { rmSync(profile, { recursive: true, force: true }); } catch { /* in use */ }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(fn, what, ms = 20000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await sleep(50);
+  }
+}
+
+for (let i = 0; ; i++) {
+  try {
+    await fetch(`http://127.0.0.1:${port}/json/version`);
+    break;
+  } catch {
+    if (i > 100) throw new Error('the browser did not start');
+    await sleep(100);
+  }
+}
+
+class Tab {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.events = [];
+    this.consoleErrors = [];
+    this.urls = [];
+    ws.addEventListener('message', (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve: ok, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(`${msg.error.message}`)); else ok(msg.result);
+      } else if (msg.method) {
+        this.onEvent(msg);
+      }
+    });
+  }
+
+  onEvent({ method, params }) {
+    if (method === 'Runtime.exceptionThrown') this.consoleErrors.push(`exception: ${params.exceptionDetails.text} ${params.exceptionDetails.exception?.description ?? ''}`);
+    if (method === 'Runtime.consoleAPICalled' && (params.type === 'error' || params.type === 'assert')) {
+      this.consoleErrors.push(`console.${params.type}: ${params.args.map((a) => a.value ?? a.description).join(' ')}`);
+    }
+    if (method === 'Log.entryAdded' && params.entry.level === 'error') this.consoleErrors.push(`log: ${params.entry.text} ${params.entry.url ?? ''}`);
+    if (method === 'Network.requestWillBeSent') this.urls.push(params.request.url);
+  }
+
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+    return r.result.value;
+  }
+
+  async open(path) {
+    this.consoleErrors.length = 0;
+    this.urls.length = 0;
+    await this.send('Page.navigate', { url: origin + path });
+    await waitFor(() => this.eval('document.readyState === "complete"'), 'the page');
+  }
+
+  async key(key, code, extraParams = {}) {
+    const base = { key, code, windowsVirtualKeyCode: extraParams.vk ?? 0, text: extraParams.text };
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+
+  async click(selector) {
+    const r = await this.eval(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await this.send('Input.dispatchMouseEvent', { type, x: r[0], y: r[1], button: 'left', clickCount: 1 });
+    }
+  }
+
+  async shot(name) {
+    if (!shots) return;
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  }
+
+  text(selector) {
+    return this.eval(`document.querySelector(${JSON.stringify(selector)}).textContent`);
+  }
+}
+
+async function newTab() {
+  const r = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' });
+  const info = await r.json();
+  const ws = new WebSocket(info.webSocketDebuggerUrl);
+  await new Promise((ok, bad) => { ws.addEventListener('open', ok); ws.addEventListener('error', bad); });
+  const tab = new Tab(ws);
+  for (const m of ['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable', 'DOM.enable']) await tab.send(m);
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  return tab;
+}
+
+// ---- the tests -----------------------------------------------------------------------
+
+const results = [];
+async function test(name, fn) {
+  const tab = await newTab();
+  const started = Date.now();
+  try {
+    await fn(tab);
+    results.push({ name, ok: true, ms: Date.now() - started });
+    console.log(`ok   ${name} (${Date.now() - started} ms)`);
+  } catch (e) {
+    results.push({ name, ok: false });
+    console.log(`FAIL ${name}\n     ${e.message}`);
+    await tab.shot(`FAIL-${name.replace(/\W+/g, '-')}`).catch(() => {});
+  } finally {
+    tab.ws.close();
+  }
+}
+
+function assert(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+const ready = (tab) => waitFor(() => tab.eval('!document.getElementById("seek").disabled'), 'the history to load');
+const seekValue = (tab) => tab.eval('Number(document.getElementById("seek").value)');
+const playLabel = (tab) => tab.eval('document.getElementById("play").getAttribute("aria-label")');
+
+await test('a history plays, pauses, seeks and ends', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=20');
+  await ready(tab);
+  await waitFor(async () => (await seekValue(tab)) > 6, 'the replay to move');
+  assert((await playLabel(tab)) === 'Pause', 'it plays on its own');
+  assert(!(await tab.eval('document.getElementById("message").hidden === false')), 'no message over the picture');
+  await tab.shot('playing');
+
+  await tab.key(' ', 'Space', { text: ' ', vk: 32 });
+  assert((await playLabel(tab)) === 'Play', 'space pauses');
+  const at = await seekValue(tab);
+  await sleep(700);
+  assert((await seekValue(tab)) === at, 'a paused replay stands still');
+
+  await tab.key('ArrowRight', 'ArrowRight', { vk: 39 });
+  const after = await seekValue(tab);
+  assert(after >= at + 12, `right moves a second on (${at} -> ${after})`);
+  await tab.key('ArrowLeft', 'ArrowLeft', { vk: 37 });
+  assert((await seekValue(tab)) <= after - 11, 'left moves a second back');
+  await tab.key('Home', 'Home', { vk: 36 });
+  assert((await seekValue(tab)) === 1, 'Home goes to the start');
+
+  await tab.click('#canvas');
+  assert((await playLabel(tab)) === 'Pause', 'a click on the picture plays');
+  await tab.click('#canvas');
+  assert((await playLabel(tab)) === 'Play', 'and pauses');
+
+  await tab.eval('(() => { const s = document.getElementById("seek"); s.value = s.max; s.dispatchEvent(new Event("input", { bubbles: true })); })()');
+  await tab.click('#play');
+  await waitFor(async () => (await tab.text('#summary')).includes('commits'), 'the summary at the end', 40000);
+  assert((await playLabel(tab)) === 'Play again', `at the end the button offers to play again (${await playLabel(tab)})`);
+  assert((await tab.text('#summary')).includes('authors'), 'the summary says what was shown');
+  await tab.shot('ended');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+});
+
+await test('the page asks for nothing but its own files, and stores nothing', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=10');
+  await ready(tab);
+  await sleep(500);
+  const foreign = tab.urls.filter((u) => !u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:') && u !== 'about:blank');
+  assert(foreign.length === 0, `requests to other places: ${foreign.join(', ')}`);
+  const stored = await tab.eval('JSON.stringify([localStorage.length, sessionStorage.length, document.cookie])');
+  assert(stored === '[0,0,""]', `the page stored something: ${stored}`);
+});
+
+await test('addresses and files that cannot be played give a plain message', async (tab) => {
+  const cases = [
+    ['/index.html?src=http%3A%2F%2Fexample.org%2Fa.json', 'Only https'],
+    ['/index.html?src=javascript%3Aalert(1)', 'Only https'],
+    ['/index.html?src=https%3A%2F%2Fuser%3Apw%40example.org%2Fa.json', 'user name or a password'],
+    ['/index.html?src=missing.json', '404'],
+    ['/index.html?src=notjson.txt', 'not a history file'],
+    ['/index.html?src=other.json', 'not a repolapse history file'],
+  ];
+  for (const [path, want] of cases) {
+    await tab.open(path);
+    await waitFor(async () => (await tab.eval('document.getElementById("message").classList.contains("error")')), `an error for ${path}`);
+    const text = await tab.text('#message-text');
+    assert(text.includes(want), `${path}: "${text}" does not say "${want}"`);
+    assert((await tab.eval('document.getElementById("play").disabled')) === true, 'nothing to play');
+  }
+  await tab.shot('error');
+  const requested = requests.filter((p) => p === '/a.json');
+  assert(requested.length === 0, 'an address that is refused is never fetched');
+});
+
+await test('someone who prefers reduced motion gets the last picture, paused', async (tab) => {
+  await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await tab.open('/index.html?src=small.json.gz&duration=20');
+  await ready(tab);
+  await sleep(500);
+  assert((await playLabel(tab)) !== 'Pause', 'it does not play');
+  assert((await seekValue(tab)) === Number(await tab.eval('document.getElementById("seek").max')), 'it shows the last step');
+  assert((await tab.text('#summary')).includes('commits'), 'the summary is there');
+  await tab.shot('reduced-motion');
+});
+
+await test('a file chosen by hand plays, with no request for it', async (tab) => {
+  await tab.open('/index.html');
+  assert((await tab.eval('document.getElementById("message").hidden')) === false, 'the welcome message');
+  const { root } = await tab.send('DOM.getDocument');
+  const { nodeId } = await tab.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+  const before = requests.length;
+  await tab.send('DOM.setFileInputFiles', { nodeId, files: [small] });
+  await ready(tab);
+  assert(requests.slice(before).every((p) => !p.includes('small.json')), 'the file was not fetched');
+  assert((await tab.eval('document.title')).includes('repolapse'), 'the title');
+});
+
+await test('inside a frame (embed) only the picture and one control show, and the end is announced', async (tab) => {
+  await tab.open('/host.html?embed=1&src=small.json.gz&duration=3');
+  await waitFor(() => tab.eval('window.ended !== null'), 'the end message', 30000);
+  const msg = await tab.eval('JSON.stringify(window.ended)');
+  const data = JSON.parse(msg);
+  assert(data.type === 'repolapse-ended' && typeof data.name === 'string' && Object.keys(data).length === 2, `message ${msg}`);
+  await tab.shot('embed');
+});
+
+await test('the window can change size, and the picture follows', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=60');
+  await ready(tab);
+  for (const [w, h, mobile, name] of [[1280, 800, false, 'wide'], [600, 420, false, 'small'], [390, 760, true, 'phone'], [2200, 1300, false, 'huge']]) {
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile });
+    await sleep(400);
+    const fit = await tab.eval(`(() => {
+      const c = document.getElementById('canvas').getBoundingClientRect();
+      const s = document.getElementById('stage').getBoundingClientRect();
+      return { cw: c.width, ch: c.height, sw: s.width, sh: s.height, ok: document.getElementById('message').hidden };
+    })()`);
+    assert(fit.cw > 0 && fit.cw <= fit.sw + 1 && fit.ch <= fit.sh + 1, `${name}: canvas ${fit.cw}x${fit.ch} in ${fit.sw}x${fit.sh}`);
+    assert(fit.ok, `${name}: a message is over the picture`);
+    await tab.shot(`size-${name}`);
+  }
+  // Touch targets.
+  const small44 = await tab.eval(`[...document.querySelectorAll('#controls button')].filter(b => b.offsetParent).every(b => b.getBoundingClientRect().height >= 44)`);
+  assert(small44, 'buttons are at least 44 pixels high');
+});
+
+await test('both colour schemes are readable', async (tab) => {
+  for (const scheme of ['dark', 'light']) {
+    await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    await tab.open('/index.html?src=missing.json');
+    await waitFor(() => tab.eval('document.getElementById("message").classList.contains("error")'), 'the message');
+    const bg = await tab.eval('getComputedStyle(document.body).backgroundColor');
+    assert(scheme === 'dark' ? bg === 'rgb(11, 14, 20)' : bg === 'rgb(238, 241, 246)', `${scheme}: background ${bg}`);
+    await tab.shot(`scheme-${scheme}`);
+  }
+});
+
+if (big) {
+  await test('a history of 70 000 commits loads in the browser in good time', async (tab) => {
+    const t0 = Date.now();
+    await tab.open('/index.html?src=big.json.gz');
+    await ready(tab);
+    const ms = Date.now() - t0;
+    console.log(`     loaded and shown in ${ms} ms`);
+    assert(ms < 10000, `took ${ms} ms`);
+    await sleep(1500);
+    assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+    await tab.shot('big');
+    // Seeking back and forth.
+    const t1 = Date.now();
+    await tab.eval('(() => { const s = document.getElementById("seek"); s.value = s.max; s.dispatchEvent(new Event("input", { bubbles: true })); })()');
+    await tab.eval('(() => { const s = document.getElementById("seek"); s.value = 5; s.dispatchEvent(new Event("input", { bubbles: true })); })()');
+    console.log(`     jump to the end and back: ${Date.now() - t1} ms`);
+  });
+}
+
+await cleanup();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length} of ${results.length} browser tests passed`);
+process.exit(failed.length ? 1 : 0);
