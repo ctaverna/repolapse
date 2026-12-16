@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/testrepo"
 )
 
@@ -143,8 +144,8 @@ func TestFrameCount(t *testing.T) {
 		{60, 12, 720}, {10, 12, 120}, {0.01, 1, 1}, {2.5, 1, 2}, {3.5, 1, 4}, {1.5, 5, 8},
 	}
 	for _, c := range cases {
-		if got := frameCount(c.duration, c.fps); got != c.want {
-			t.Errorf("frameCount(%v, %d) = %d, want %d", c.duration, c.fps, got, c.want)
+		if got := replay.FrameCount(c.duration, c.fps); got != c.want {
+			t.Errorf("FrameCount(%v, %d) = %d, want %d", c.duration, c.fps, got, c.want)
 		}
 	}
 }

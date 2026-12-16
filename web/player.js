@@ -1,0 +1,393 @@
+// The web player: loads a history file, asks the program (compiled to
+// WebAssembly) for the picture of each step, and paints it.
+//
+// Nothing from the file is ever put into the page as HTML: names and messages
+// are set as text, and the picture is painted on the canvas.
+
+import { Painter, chooseGrid, MIN_COLS, MIN_ROWS } from './painter.js';
+import {
+  parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, MAX_FILE_BYTES,
+} from './logic.js';
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  stage: $('stage'), canvas: $('canvas'), message: $('message'), title: $('message-title'),
+  text: $('message-text'), progress: $('progress'), actions: $('message-actions'),
+  openButton: $('open-button'), summary: $('summary'), play: $('play'), restart: $('restart'),
+  seek: $('seek'), time: $('time'), fullscreen: $('fullscreen'), openSmall: $('open-small'),
+  file: $('file'), version: $('version'),
+};
+
+const params = parseParams(location.search);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (params.embed) document.body.classList.add('embed');
+
+const state = {
+  loaded: false,
+  info: null,
+  steps: 0,
+  fps: params.fps,
+  shown: 0, // the step on the canvas
+  buffers: null,
+  grid: null,
+  ended: false,
+};
+
+const clock = new Clock(() => performance.now());
+const painter = new Painter(els.canvas, { devicePixelRatio: window.devicePixelRatio || 1 });
+let wasmReady = null;
+
+// ---- messages ----------------------------------------------------------------
+
+function showMessage(title, text, { error = false, progress = false, actions = false } = {}) {
+  els.title.textContent = title;
+  els.text.textContent = text;
+  els.message.classList.toggle('error', error);
+  els.progress.hidden = !progress;
+  if (progress) els.progress.removeAttribute('value');
+  els.actions.hidden = !actions;
+  els.message.hidden = false;
+}
+
+function hideMessage() {
+  els.message.hidden = true;
+}
+
+function showError(text) {
+  state.loaded = false;
+  clock.pause();
+  showMessage('This history could not be played', text, { error: true, actions: true });
+  updateControls();
+}
+
+// ---- the program -------------------------------------------------------------
+
+function loadWasm() {
+  if (wasmReady) return wasmReady;
+  wasmReady = (async () => {
+    if (typeof Go === 'undefined') throw new Error('wasm_exec.js is missing');
+    const go = new Go();
+    let result;
+    try {
+      result = await WebAssembly.instantiateStreaming(fetch('repolapse.wasm'), go.importObject);
+    } catch {
+      // A server that does not say application/wasm: read the bytes instead.
+      const response = await fetch('repolapse.wasm');
+      if (!response.ok) throw new Error(`repolapse.wasm: ${response.status}`);
+      result = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
+    }
+    go.run(result.instance); // runs until the page closes
+    els.version.textContent = repolapse.version || 'dev';
+  })();
+  return wasmReady;
+}
+
+// ---- loading a history -------------------------------------------------------
+
+async function fetchSource(url) {
+  let response;
+  try {
+    response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow' });
+  } catch {
+    throw new Error('The file could not be fetched. The address may be wrong, the site may be down, or it may not allow other pages to read it.');
+  }
+  if (!response.ok) {
+    throw new Error(`The site answered ${response.status}${response.statusText ? ' ' + response.statusText : ''} for this address.`);
+  }
+  try {
+    return await readLimited(response, MAX_FILE_BYTES, (done, total) => {
+      if (total) {
+        els.progress.max = total;
+        els.progress.value = done;
+      }
+    });
+  } catch (e) {
+    if (e.code === 'too-large') throw new Error('The file is larger than 64 MB.');
+    throw new Error('The file could not be read to the end.');
+  }
+}
+
+async function openBytes(bytes, label) {
+  showMessage('Reading the history…', label, { progress: true });
+  await new Promise((r) => setTimeout(r, 0)); // let the message show before the work
+  try {
+    await loadWasm();
+  } catch (e) {
+    showError(`The player could not start: ${e.message}`);
+    return;
+  }
+  const info = repolapse.load(bytes, { duration: params.duration, fps: params.fps });
+  if (info.error) {
+    showError(describeProgramError(info.error));
+    return;
+  }
+  start(info);
+}
+
+function describeProgramError(message) {
+  if (/larger than the limit/.test(message)) return 'The file is larger than the limit (64 MB once unpacked).';
+  if (/not a repolapse history file/.test(message)) return 'This is not a repolapse history file.';
+  if (/version \d+ is not supported/.test(message)) return `This file was made by a newer version of repolapse (${message.replace(/^.*?: /, '')}).`;
+  return `The file is not a history file that can be read (${message.replace(/^history file: /, '')}).`;
+}
+
+async function openUrl(address) {
+  const checked = checkSrc(address, location.href);
+  if (checked.error) {
+    showError(checked.error);
+    return;
+  }
+  showMessage('Loading the history…', checked.url, { progress: true });
+  try {
+    const bytes = await fetchSource(checked.url);
+    await openBytes(bytes, 'Preparing the city');
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function openFile(file) {
+  if (file.size > MAX_FILE_BYTES) {
+    showError('The file is larger than 64 MB.');
+    return;
+  }
+  showMessage('Loading the history…', file.name, { progress: true });
+  try {
+    await openBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  } catch {
+    showError('The file could not be read.');
+  }
+}
+
+// ---- starting and playing ----------------------------------------------------
+
+function start(info) {
+  state.loaded = true;
+  state.info = info;
+  state.steps = info.steps;
+  state.fps = info.fps;
+  state.shown = 0;
+  state.ended = false;
+  document.title = `${info.name} · repolapse`;
+  els.seek.max = String(info.steps);
+  els.seek.value = '1';
+  els.summary.textContent = '';
+  hideMessage();
+  resize(true);
+
+  const from = Math.min(params.t * 1000, startOf(info.steps, info.fps));
+  clock.pause();
+  clock.seek(from);
+  if (reducedMotion) {
+    // No motion unless asked for: show the end, with the summary.
+    clock.seek(startOf(info.steps, info.fps));
+    render(info.steps);
+    finish(false);
+  } else {
+    clock.play();
+  }
+  updateControls();
+  requestAnimationFrame(tick);
+}
+
+function tick() {
+  if (!state.loaded) return;
+  const step = stepAt(clock.elapsed(), state.fps, state.steps);
+  if (step !== state.shown) render(step);
+  if (clock.running && step >= state.steps) {
+    if (params.loop) {
+      clock.seek(0);
+    } else {
+      clock.pause();
+      clock.seek(startOf(state.steps, state.fps));
+      finish(true);
+    }
+  }
+  updateControls();
+  requestAnimationFrame(tick);
+}
+
+function render(step) {
+  const b = state.buffers;
+  const result = repolapse.render(step, b.runes, b.fg, b.bg);
+  if (result.error) {
+    showError(`The picture could not be drawn: ${result.error}`);
+    return;
+  }
+  painter.paint(b.runes, b.fg, b.bg);
+  state.shown = step;
+  state.ended = step >= state.steps;
+}
+
+function finish(notify) {
+  els.summary.textContent = repolapse.summary();
+  if (notify && window.parent !== window) {
+    window.parent.postMessage({ type: 'repolapse-ended', name: state.info.name }, '*');
+  }
+}
+
+// ---- size --------------------------------------------------------------------
+
+let ratio = null;
+
+function resize(force = false) {
+  if (!state.loaded && !force) return;
+  if (ratio === null) ratio = painter.measureWidthRatio();
+  const rect = els.stage.getBoundingClientRect();
+  const g = chooseGrid(rect.width, rect.height, ratio);
+  if (!force && painter.cols === g.cols && painter.rows === g.rows && painter.fontSize === g.fontSize) return;
+  painter.fontSize = g.fontSize;
+  painter.setGrid(g.cols, g.rows, g.fontSize);
+  els.canvas.style.width = `${painter.cssWidth}px`;
+  els.canvas.style.height = `${painter.cssHeight}px`;
+  const set = repolapse.setSize(g.cols, g.rows);
+  if (set.error) {
+    showError(set.error);
+    return;
+  }
+  state.buffers = {
+    runes: new Uint8Array(4 * g.cols * g.rows),
+    fg: new Uint8Array(3 * g.cols * g.rows),
+    bg: new Uint8Array(3 * g.cols * g.rows),
+  };
+  els.canvas.setAttribute('aria-label',
+    `A city that grows as the history of ${state.info.name} is replayed: ${state.info.commits} commits, ${state.info.authors} authors.`);
+  if (g.tooSmall) {
+    // Smaller than the picture was drawn for: it still plays, with less room.
+    els.canvas.setAttribute('data-small', `${MIN_COLS}x${MIN_ROWS}`);
+  } else {
+    els.canvas.removeAttribute('data-small');
+  }
+  if (state.shown > 0) {
+    const step = state.shown;
+    state.shown = 0;
+    render(step);
+  }
+}
+
+new ResizeObserver(() => resize()).observe(els.stage);
+
+// ---- controls ----------------------------------------------------------------
+
+function updateControls() {
+  const loaded = state.loaded;
+  els.play.disabled = !loaded;
+  els.restart.disabled = !loaded;
+  els.seek.disabled = !loaded;
+  if (!loaded) return;
+  const playing = clock.running;
+  const label = playing ? 'Pause' : state.ended ? 'Play again' : 'Play';
+  els.play.textContent = playing ? '⏸' : '▶';
+  els.play.setAttribute('aria-label', label);
+  els.play.title = label;
+  if (document.activeElement !== els.seek) els.seek.value = String(state.shown || 1);
+  els.seek.setAttribute('aria-valuetext', `${formatTime(startOf(state.shown || 1, state.fps) / 1000)} of ${formatTime(startOf(state.steps, state.fps) / 1000)}`);
+  els.time.textContent = `${formatTime(startOf(state.shown || 1, state.fps) / 1000)} / ${formatTime(startOf(state.steps, state.fps) / 1000)}`;
+}
+
+function togglePlay() {
+  if (!state.loaded) return;
+  if (clock.running) {
+    clock.pause();
+  } else {
+    if (state.ended) {
+      els.summary.textContent = '';
+      clock.seek(0);
+    }
+    clock.play();
+  }
+  updateControls();
+}
+
+function seekTo(step) {
+  if (!state.loaded) return;
+  const s = Math.min(Math.max(step, 1), state.steps);
+  clock.seek(startOf(s, state.fps));
+  render(s);
+  if (s < state.steps) els.summary.textContent = '';
+  updateControls();
+}
+
+els.play.addEventListener('click', togglePlay);
+els.restart.addEventListener('click', () => {
+  seekTo(1);
+});
+els.seek.addEventListener('input', () => seekTo(Number(els.seek.value)));
+els.fullscreen.addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+});
+els.canvas.addEventListener('click', togglePlay);
+
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const onRange = e.target === els.seek;
+  const onButton = e.target instanceof HTMLButtonElement;
+  switch (e.key) {
+    case ' ':
+      if (onButton) return; // the button does its own
+      e.preventDefault();
+      togglePlay();
+      break;
+    case 'ArrowLeft':
+      if (onRange) return;
+      e.preventDefault();
+      seekTo(state.shown - state.fps);
+      break;
+    case 'ArrowRight':
+      if (onRange) return;
+      e.preventDefault();
+      seekTo(state.shown + state.fps);
+      break;
+    case 'Home':
+      if (onRange) return;
+      e.preventDefault();
+      seekTo(1);
+      break;
+    case 'f':
+    case 'F':
+      els.fullscreen.click();
+      break;
+    default:
+  }
+});
+
+// ---- opening a file ----------------------------------------------------------
+
+function chooseFile() {
+  els.file.click();
+}
+els.openButton.addEventListener('click', chooseFile);
+els.openSmall.addEventListener('click', chooseFile);
+els.file.addEventListener('change', () => {
+  const file = els.file.files[0];
+  els.file.value = '';
+  if (file) openFile(file);
+});
+
+for (const type of ['dragenter', 'dragover']) {
+  document.addEventListener(type, (e) => {
+    e.preventDefault();
+    els.message.classList.add('dragging');
+  });
+}
+document.addEventListener('dragleave', (e) => {
+  if (e.target === document.documentElement || e.target === document.body) els.message.classList.remove('dragging');
+});
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  els.message.classList.remove('dragging');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) openFile(file);
+});
+
+// ---- go ----------------------------------------------------------------------
+
+updateControls();
+if (params.src) {
+  openUrl(params.src);
+} else {
+  showMessage('repolapse', 'Choose a history file made with “repolapse export”, or drop one on this page. Nothing is uploaded: the file is read in your browser.', { actions: true });
+}
+// The program is fetched while the visitor reads.
+loadWasm().catch(() => {});

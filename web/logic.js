@@ -1,0 +1,140 @@
+// The parts of the player that are arithmetic and rules, with no page in them,
+// so they can be tested on their own.
+
+export const MAX_FILE_BYTES = 64 * 1024 * 1024;
+export const DEFAULT_DURATION = 60;
+export const DEFAULT_FPS = 12;
+export const MAX_DURATION = 600;
+export const MAX_FPS = 60;
+
+function number(value, fallback, min, max, integer) {
+  if (value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) return fallback;
+  return integer ? Math.round(n) : n;
+}
+
+/** Reads the address of the page: what to load and how to play it. */
+export function parseParams(search) {
+  const q = new URLSearchParams(search);
+  return {
+    src: q.get('src') || '',
+    duration: number(q.get('duration'), DEFAULT_DURATION, 0.1, MAX_DURATION, false),
+    fps: number(q.get('fps'), DEFAULT_FPS, 1, MAX_FPS, true),
+    t: number(q.get('t'), 0, 0, 1e6, false),
+    loop: q.get('loop') === '1',
+    embed: q.get('embed') === '1',
+  };
+}
+
+/**
+ * Checks the address of a history file: https, or a relative address on the
+ * same site. Returns {url} or {error}.
+ */
+export function checkSrc(value, base) {
+  if (!value) return { error: 'There is no address to load.' };
+  if (/[\u0000-\u001f\u007f\s]/.test(value)) return { error: 'The address has spaces or control characters in it.' };
+  let url;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return { error: 'The address is not valid.' };
+  }
+  const relative = !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) && !value.startsWith('//');
+  if (relative) {
+    // It is on the site of the page; the page can be served by http while testing.
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return { error: 'The address is not valid.' };
+    return { url: url.href };
+  }
+  if (url.protocol !== 'https:') return { error: 'Only https:// addresses can be loaded.' };
+  if (url.username || url.password) return { error: 'An address with a user name or a password is not accepted.' };
+  return { url: url.href };
+}
+
+/** The step (from 1) that belongs to a time, clamped to the replay. */
+export function stepAt(elapsedMs, fps, steps) {
+  const step = Math.floor((Math.max(0, elapsedMs) / 1000) * fps) + 1;
+  return Math.min(Math.max(step, 1), steps);
+}
+
+/** The time at which a step starts, in milliseconds. */
+export function startOf(step, fps) {
+  return ((step - 1) / fps) * 1000;
+}
+
+/** m:ss */
+export function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * A clock that can be paused and moved. Its time stands still while paused;
+ * a tab that was in the background does not make it jump back.
+ */
+export class Clock {
+  constructor(now) {
+    this.now = now;
+    this.offset = 0; // elapsed time when not running
+    this.since = null; // the time it started running, or null
+  }
+
+  get running() {
+    return this.since !== null;
+  }
+
+  elapsed() {
+    return this.since === null ? this.offset : this.offset + (this.now() - this.since);
+  }
+
+  play() {
+    if (this.since === null) this.since = this.now();
+  }
+
+  pause() {
+    if (this.since !== null) {
+      this.offset = this.elapsed();
+      this.since = null;
+    }
+  }
+
+  seek(ms) {
+    this.offset = Math.max(0, ms);
+    if (this.since !== null) this.since = this.now();
+  }
+}
+
+/**
+ * Reads a response up to a limit. Returns a Uint8Array, or throws an Error
+ * with code 'too-large'.
+ */
+export async function readLimited(response, max = MAX_FILE_BYTES, onProgress = () => {}) {
+  const length = Number(response.headers.get('content-length'));
+  if (Number.isFinite(length) && length > max) throw Object.assign(new Error('too large'), { code: 'too-large' });
+  if (!response.body) {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    if (buf.length > max) throw Object.assign(new Error('too large'), { code: 'too-large' });
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel();
+      throw Object.assign(new Error('too large'), { code: 'too-large' });
+    }
+    chunks.push(value);
+    onProgress(total, Number.isFinite(length) && length > 0 ? length : 0);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}

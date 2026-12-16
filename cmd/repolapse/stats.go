@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/source"
 )
 
 // runStats is a development command: it loads a history and prints what it
@@ -19,6 +19,7 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	since := fs.String("since", "", "first commit date to include (passed to git log)")
 	until := fs.String("until", "", "last commit date to include (passed to git log)")
+	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse stats [--since DATE] [--until DATE] REPO\n")
 		fs.PrintDefaults()
@@ -32,14 +33,12 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	}
 
 	start := time.Now()
-	h, err := history.Load(context.Background(), fs.Arg(0), history.Options{Since: *since, Until: *until})
+	src, err := source.Open(context.Background(), fs.Arg(0), source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout})
 	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		if errors.Is(err, history.ErrGitNotFound) {
-			return 127
-		}
-		return 1
+		return loadFailed(stderr, err)
 	}
+	defer func() { _ = src.Close() }()
+	h := src.History
 	elapsed := time.Since(start)
 
 	first, last := h.Commits[0], h.Commits[len(h.Commits)-1]

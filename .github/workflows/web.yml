@@ -1,0 +1,94 @@
+name: Web player
+
+# A version tag publishes the web player to GitHub Pages, at /play/ (a pre-release tag such as
+# v0.2.0-rc1 does not: the page of the last real release stays). Run by hand, it builds the same
+# site and keeps it as an artifact for a few days, and publishes nothing.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publication at a time; a running one is not stopped for a newer one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.what.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # a history to try the page on
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: What this run does
+        id: what
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+            case "$version" in
+              *-*) publish=false ;; # a pre-release
+              *) publish=true ;;
+            esac
+          else
+            version="dev-${GITHUB_SHA::7}"
+            publish=false
+          fi
+          echo "publish=$publish" >>"$GITHUB_OUTPUT"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build the player
+        run: scripts/build-web.sh _site/play "${{ steps.what.outputs.version }}"
+
+      - name: Home page of the site
+        run: cp .github/pages/index.html _site/index.html
+
+      # What is published is what the tests ran against: the built files, in a real browser.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Test the built page
+        run: |
+          go run ./cmd/repolapse export -o small.json.gz .
+          node web/test/e2e.mjs _site/play small.json.gz
+        env:
+          CGO_ENABLED: "0"
+
+      - name: Upload the site for publication
+        if: steps.what.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Keep the site for a few days
+        if: steps.what.outputs.publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-player
+          path: _site
+          retention-days: 3
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # publish
+      id-token: write # prove to Pages that this run is the one publishing
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src https: 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="dark light">
+  <title>repolapse</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="stage">
+    <canvas id="canvas" role="img" aria-label="A city that grows as the history of a repository is replayed"></canvas>
+    <section id="message" role="status" aria-live="polite" hidden>
+      <h1 id="message-title">repolapse</h1>
+      <p id="message-text"></p>
+      <progress id="progress" hidden></progress>
+      <p id="message-actions">
+        <button type="button" id="open-button">Open a history file…</button>
+      </p>
+    </section>
+  </main>
+
+  <p id="summary" class="visually-hidden" aria-live="polite"></p>
+
+  <footer id="controls" aria-label="Playback">
+    <button type="button" id="play" aria-label="Play">▶</button>
+    <button type="button" id="restart" aria-label="Back to the start">⏮</button>
+    <input type="range" id="seek" min="1" max="1" value="1" step="1" aria-label="Position in the replay" disabled>
+    <output id="time" aria-label="Time">0:00 / 0:00</output>
+    <button type="button" id="fullscreen" aria-label="Full screen">⛶</button>
+    <button type="button" id="open-small" aria-label="Open a history file">⇪</button>
+    <span id="about">repolapse <span id="version">dev</span></span>
+  </footer>
+
+  <input type="file" id="file" accept=".json,.gz,application/json,application/gzip" hidden>
+
+  <script src="wasm_exec.js"></script>
+  <script type="module" src="player.js"></script>
+</body>
+</html>

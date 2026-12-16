@@ -1,5 +1,7 @@
 .DS_Store
 /repolapse
 /dist/
+/dist-web/
 *.test
 *.out
+/_site/

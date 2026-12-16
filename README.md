@@ -9,7 +9,8 @@ Replay the history of any Git repository as a city skyline, in your terminal.
 
 Every directory is a building. As the commits play, buildings rise, windows light up in the
 colour of whoever is working there, new districts go up under scaffolding, and the camera pulls
-back as the city outgrows the screen. No browser, no server: one binary, reading `git log`.
+back as the city outgrows the screen. One binary, reading `git log`; no server. A history can also
+be shared as a file and played in the browser (see below).
 
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
 2012), in about eight seconds. A normal replay lasts 60 seconds.*
@@ -83,6 +84,16 @@ repolapse cpython --until 2000-01-01T00:00:00     # Guido van Rossum in the 1990
 repolapse sqlite --until 2010-01-01T00:00:00      # D. Richard Hipp's first decade
 ```
 
+You can also give the address of a public repository, with no clone of your own:
+
+```bash
+repolapse https://github.com/golang/go --until 2012-03-29T00:00:00
+```
+
+repolapse clones it into a temporary folder, without file contents, and removes the folder when it
+ends. Only `https://` addresses of public repositories are accepted. Nothing is ever asked for a
+password, and an address with a user name or a token in it is refused.
+
 Give dates with a time, as above. `git log --until 2012-03-28` means "28 March at the current time
 of day", so a date-only window can give a different number of commits depending on when you run it.
 
@@ -92,6 +103,9 @@ of day", so a date-only window can give a different number of commits depending 
 repolapse [options] REPO
 ```
 
+`REPO` is a local folder, the `https://` address of a public repository, or a history file made by
+`repolapse export` (see below).
+
 | Option | Default | What it does |
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
@@ -99,6 +113,7 @@ repolapse [options] REPO
 | `--fps N` | 12 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
 | `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
+| `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
 | `--version` | | print the version |
 
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
@@ -127,6 +142,38 @@ replay.
 ```bash
 repolapse stats --since 2010-01-01T00:00:00 --until 2012-03-29T00:00:00 go
 ```
+
+### Export a history
+
+`repolapse export` writes a history as a JSON file, which every command above then accepts in place
+of a repository. The file is small (Go, 69,000 commits, is 4.5 MB compressed) and holds no email
+addresses, no full hashes and no local path.
+
+```bash
+repolapse export -o go.json.gz https://github.com/golang/go
+repolapse go.json.gz                                   # replay it, no Git needed
+repolapse export --anonymize -o shape.json.gz my-repo  # share the shape, not the names
+```
+
+A name ending in `.gz` is compressed. `--anonymize` replaces author names, directory and file names
+and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the city keeps its shape, but its
+colours change, because they come from the names. Without it, names and paths are written as they
+are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
+described in [`docs/history-format.md`](docs/history-format.md).
+
+### In the browser
+
+A history file plays in a web page too, with the same picture: the program is compiled to
+WebAssembly and runs in your browser, so a file never leaves your machine unless you put it online.
+The player is at <https://ctaverna.github.io/repolapse/play/>. Choose a file, or drop one on the
+page, or give the address of one that is online:
+
+```
+https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
+```
+
+[`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
+`loop`, `embed`), how to put a player in another page, and how to build it.
 
 ## What you see
 

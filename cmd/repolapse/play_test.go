@@ -27,14 +27,6 @@ func TestColorFlag(t *testing.T) {
 	}
 }
 
-func TestSummaryLineAndDigits(t *testing.T) {
-	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 12795: "12,795", 1234567: "1,234,567"} {
-		if got := groupDigits(n); got != want {
-			t.Errorf("groupDigits(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestRepoName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "my-project")
 	if err := os.Mkdir(dir, 0o755); err != nil {

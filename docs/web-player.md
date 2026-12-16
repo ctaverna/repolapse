@@ -1,0 +1,74 @@
+# The web player
+
+A page that plays a [history file](history-format.md) in the browser, with the same picture as the
+terminal. The program (`cmd/repolapse-web`) is compiled to WebAssembly and does all the work; the
+page loads the file, asks for the picture of each step and paints it on a canvas. There is no
+server: the page is static files, and a file you open from your disk is never uploaded.
+
+## Using it
+
+Open the player and choose a file, drop one on the page, or put an address in the link:
+
+```
+https://ctaverna.github.io/repolapse/play/?src=ADDRESS
+```
+
+`ADDRESS` is the `https://` address of a history file (plain or `.gz`), or a path on the same site.
+The site that holds the file must let other pages read it. `raw.githubusercontent.com` does, so a
+file in a public GitHub repository works.
+
+| In the link | Meaning | Default |
+|---|---|---|
+| `src` | the file to load | none: the page asks for one |
+| `duration` | length of the replay, in seconds (0.1 to 600) | 60 |
+| `fps` | frames per second (1 to 60) | 12 |
+| `t` | start at this many seconds | 0 |
+| `loop=1` | start again at the end | off |
+| `embed=1` | only the picture and a play button (below) | off |
+
+Keys: space plays and pauses, left and right move one second, `Home` goes to the start, `f` is
+full screen. A click or a tap on the picture plays and pauses. When the system asks for reduced
+motion the page does not start by itself: it shows the last picture, with the summary, and a play
+button.
+
+## In another page
+
+```html
+<iframe src="https://ctaverna.github.io/repolapse/play/?embed=1&src=ADDRESS" width="800" height="500"></iframe>
+```
+
+When the replay ends, the player sends the page that holds it `{type: "repolapse-ended", name: NAME}`
+with `postMessage`, so that the page can go on to the next one.
+
+## What it will and will not do
+
+- It asks for nothing but its own files and the file you name. It sets no cookie and stores nothing.
+  It has a Content Security Policy that allows scripts only from its own site.
+- Text from a file (names, subjects) is painted on the canvas or set as text, never as HTML.
+- A file larger than 64 MB once unpacked is refused, as in the terminal.
+- It cannot clone a repository: browsers cannot reach Git hosts. Make the file with
+  `repolapse export`, which can, then open it.
+
+## Numbers
+
+Measured with Go's history, 69,615 commits, a file of 4.5 MB compressed, on a laptop: the program
+for the browser is 1.4 MB compressed; the file loads and the first picture is on the screen in
+about 1.5 seconds; each picture takes about half a millisecond; jumping to the end, or back to the
+start, takes about a second.
+
+## Building and testing
+
+```bash
+scripts/build-web.sh dist-web            # the page, repolapse.wasm and wasm_exec.js in dist-web/
+node --test web/test/*.test.mjs          # the painter, the rules, the page's files
+node web/test/e2e.mjs dist-web small.json.gz [big.json.gz]   # in a real browser
+```
+
+`e2e.mjs` needs Node 22 or later and Chrome or Chromium (set `CHROME` to point at it; set `SHOTS` to
+a folder to keep screenshots). Without a browser it says so and passes. Serve `dist-web/` from any
+static server, bound to `127.0.0.1`, to try it by hand.
+
+How it is made: [`internal/replay`](../internal/replay) decides what picture belongs to which step,
+for the terminal and the web alike; [`internal/webapi`](../internal/webapi) is the small surface
+the page calls; [`web/painter.js`](../web/painter.js) draws block and line characters as
+rectangles, so that cells meet exactly in any font.
