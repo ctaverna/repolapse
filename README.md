@@ -5,6 +5,8 @@
 
 Replay the history of any Git repository as a city skyline, in your terminal.
 
+### ▶ [Watch famous repositories grow, in your browser: the gallery](https://ctaverna.github.io/repolapse-gallery/)
+
 ![Forty years of Go in eight seconds: the city grows from a single building site in 1972 to a skyline in 2012, while the camera pulls back](docs/go-1972-2012.gif)
 
 Every directory is a building. As the commits play, buildings rise, windows light up in the
@@ -14,6 +16,9 @@ be shared as a file and played in the browser (see below).
 
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
 2012), in about eight seconds. A normal replay lasts 60 seconds.*
+
+**No install needed for a first look:** the [web player](https://ctaverna.github.io/repolapse/play/)
+plays a history file of your own in the browser.
 
 Three histories, three very different cities (shown small; each runs 10 to 12 seconds):
 
@@ -174,6 +179,9 @@ https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
 
 [`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
 `loop`, `embed`), how to put a player in another page, and how to build it.
+
+The [gallery](https://ctaverna.github.io/repolapse-gallery/) is a page of ready-made histories. To
+add one, see [its repository](https://github.com/ctaverna/repolapse-gallery).
 
 ## What you see
 
