@@ -33,33 +33,74 @@ func fn(f func(args []js.Value) any) js.Func {
 
 func main() {
 	api := map[string]any{
-		// load(bytes, {duration, fps}) -> {name, url, commits, authors, files, anonymized, steps, frames, fps}
+		// load(bytes, {duration, fps, scenery, hud}) -> {name, url, commits, authors, files, anonymized, steps, frames, fps}
 		"load": fn(func(a []js.Value) any {
 			if len(a) < 1 || a[0].Type() != js.TypeObject {
 				return errMsg("load needs the bytes of the file")
 			}
 			data := make([]byte, a[0].Get("length").Int())
 			js.CopyBytesToGo(data, a[0])
-			var duration float64
-			var fps int
+			var o webapi.Options
 			if len(a) > 1 && a[1].Type() == js.TypeObject {
 				if v := a[1].Get("duration"); v.Type() == js.TypeNumber {
-					duration = v.Float()
+					o.Duration = v.Float()
 				}
 				if v := a[1].Get("fps"); v.Type() == js.TypeNumber {
-					fps = v.Int()
+					o.FPS = v.Int()
+				}
+				if v := a[1].Get("style"); v.Type() == js.TypeString {
+					o.Style = v.String()
+				}
+				if v := a[1].Get("scenery"); v.Type() == js.TypeString {
+					o.Scenery = v.String()
+				}
+				if v := a[1].Get("hud"); v.Type() == js.TypeString {
+					o.HUD = v.String()
 				}
 			}
-			p, info, err := webapi.Load(data, duration, fps)
+			p, info, err := webapi.LoadWith(data, o)
 			if err != nil {
 				return fail(err)
 			}
 			player = p
 			return map[string]any{
-				"name": info.Name, "url": info.URL, "commits": info.Commits, "authors": info.Authors,
+				"style": info.Style, "name": info.Name, "url": info.URL, "commits": info.Commits, "authors": info.Authors,
 				"files": info.Files, "anonymized": info.Anonymized, "steps": info.Steps,
 				"frames": info.Frames, "fps": info.FPS,
 			}
+		}),
+		// switches(style) -> [{group, id, label, default}] or {error}: the choices
+		// the page may offer for a style; the panel is built from them.
+		"switches": fn(func(a []js.Value) any {
+			style := ""
+			if len(a) > 0 && a[0].Type() == js.TypeString {
+				style = a[0].String()
+			}
+			list, err := webapi.Switches(style)
+			if err != nil {
+				return fail(err)
+			}
+			out := js.Global().Get("Array").New()
+			for _, s := range list {
+				item := js.Global().Get("Object").New()
+				item.Set("group", s.Group)
+				item.Set("id", s.ID)
+				item.Set("label", s.Label)
+				item.Set("default", s.Default)
+				out.Call("push", item)
+			}
+			return out
+		}),
+		// configure({scenery, hud}) -> {steps} or {error}
+		"configure": fn(func(a []js.Value) any {
+			if player == nil || len(a) < 1 || a[0].Type() != js.TypeObject {
+				return errMsg("no history is loaded")
+			}
+			steps, err := player.Configure(a[0].Get("scenery").String(), a[0].Get("hud").String())
+			if err != nil {
+				return fail(err)
+			}
+			return map[string]any{"steps": steps}
 		}),
 		// setSize(cols, rows) -> {} or {error}
 		"setSize": fn(func(a []js.Value) any {

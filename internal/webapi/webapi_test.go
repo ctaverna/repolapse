@@ -60,7 +60,7 @@ func TestLoadGivesTheNumbers(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	_, data := sample(t, false)
 	_, info, err := Load(data, 0, 0)
-	if err != nil || info.Frames != 720 || info.FPS != 12 {
+	if err != nil || info.Frames != 1440 || info.FPS != 24 {
 		t.Errorf("%+v, %v", info, err)
 	}
 }
@@ -183,5 +183,116 @@ func TestResizeInTheMiddle(t *testing.T) {
 	runes, fg, bg = buffers(p)
 	if cols, rows, err := p.Render(51, runes, fg, bg); err != nil || cols != 90 || rows != 30 {
 		t.Errorf("%dx%d, %v", cols, rows, err)
+	}
+}
+
+func TestSceneryAndPanelsFromTheOptions(t *testing.T) {
+	_, data := sample(t, false)
+	plain := func(o Options) string {
+		p, info, err := LoadWith(data, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.SetSize(120, 40); err != nil {
+			t.Fatal(err)
+		}
+		n, c := p.CellBytes()
+		runes, fg, bg := make([]byte, n), make([]byte, c), make([]byte, c)
+		if _, _, err := p.Render(info.Steps, runes, fg, bg); err != nil {
+			t.Fatal(err)
+		}
+		return string(runes)
+	}
+	def := plain(Options{Duration: 10})
+	if def != plain(Options{Duration: 10, Scenery: "all", HUD: "board,calendar"}) {
+		t.Errorf("the defaults are not 'all' and 'board,calendar'")
+	}
+	if def == plain(Options{Duration: 10, Scenery: "none"}) {
+		t.Errorf("scenery=none changed nothing")
+	}
+	if def == plain(Options{Duration: 10, HUD: "none"}) {
+		t.Errorf("hud=none changed nothing")
+	}
+	for _, o := range []Options{{Scenery: "rain"}, {HUD: "clock"}} {
+		if _, _, err := LoadWith(data, o); err == nil || !strings.Contains(err.Error(), "unknown") {
+			t.Errorf("%+v: error %v", o, err)
+		}
+	}
+	// The summary is held longer than the bare last picture.
+	_, a, _ := LoadWith(data, Options{Duration: 10, HUD: "board"})
+	_, b, _ := LoadWith(data, Options{Duration: 10, HUD: "board,summary"})
+	if b.Steps <= a.Steps {
+		t.Errorf("steps with the summary %d, without %d", b.Steps, a.Steps)
+	}
+}
+
+func TestSwitchesNameEveryThingTheOptionsTake(t *testing.T) {
+	list, err := Switches("")
+	if err != nil || len(list) == 0 {
+		t.Fatalf("%v %v", list, err)
+	}
+	if _, err := Switches("galaxy"); err == nil {
+		t.Errorf("an unknown style has switches")
+	}
+	_, data := sample(t, false)
+	if _, _, err := LoadWith(data, Options{Style: "galaxy"}); err == nil {
+		t.Errorf("an unknown style loaded")
+	}
+	// Each switch, on its own, is a list that the options accept; and the
+	// defaults are what the options mean by an empty list.
+	var scenery, hud []string
+	for _, s := range list {
+		if s.Group == "scenery" {
+			scenery = append(scenery, s.ID)
+		} else {
+			hud = append(hud, s.ID)
+		}
+	}
+	p, info, err := LoadWith(data, Options{Duration: 10})
+	if err != nil || info.Style != StyleSkyline {
+		t.Fatalf("%+v %v", info, err)
+	}
+	for _, id := range append(scenery, hud...) {
+		group := "scenery"
+		for _, s := range list {
+			if s.ID == id {
+				group = s.Group
+			}
+		}
+		var steps int
+		if group == "scenery" {
+			steps, err = p.Configure(id, "none")
+		} else {
+			steps, err = p.Configure("none", id)
+		}
+		if err != nil || steps < 1 {
+			t.Errorf("%s: %d steps, %v", id, steps, err)
+		}
+	}
+}
+
+func TestConfigureKeepsThePlayerGoingAndChangesTheHold(t *testing.T) {
+	_, data := sample(t, false)
+	p, info, err := LoadWith(data, Options{Duration: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetSize(120, 40); err != nil {
+		t.Fatal(err)
+	}
+	n, c := p.CellBytes()
+	runes, fg, bg := make([]byte, n), make([]byte, c), make([]byte, c)
+	if _, _, err := p.Render(50, runes, fg, bg); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := p.Configure("all", "all")
+	if err != nil || steps <= info.Steps {
+		t.Fatalf("with the summary: %d steps against %d, %v", steps, info.Steps, err)
+	}
+	if _, _, err := p.Render(50, runes, fg, bg); err != nil {
+		t.Errorf("drawing after Configure: %v", err)
+	}
+	if _, err := p.Configure("rain", "none"); err == nil || !strings.Contains(err.Error(), "unknown") {
+		t.Errorf("an unknown name: %v", err)
 	}
 }

@@ -280,9 +280,9 @@ func TestNeverPullsBackWithoutNeed(t *testing.T) {
 
 func TestSetMaxFloorsChangesWhatFits(t *testing.T) {
 	small := growing(100)
-	small.SetLayout(NewLayout(120, 20)) // 8 floors fit
-	if small.MaxFloors() != 8 {
-		t.Fatalf("MaxFloors = %d, want 8", small.MaxFloors())
+	small.SetLayout(NewLayout(120, 20)) // 9 floors fit
+	if small.MaxFloors() != 9 {
+		t.Fatalf("MaxFloors = %d, want 9", small.MaxFloors())
 	}
 	big := growing(100)
 	for f := 1; f <= 100; f++ {

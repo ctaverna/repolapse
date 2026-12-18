@@ -42,6 +42,8 @@ type Replay struct {
 	frames int
 	fps    int
 	w, h2  int
+	scn    skyline.Scenery
+	hud    skyline.HUD
 
 	city    *skyline.City
 	applied int
@@ -49,7 +51,7 @@ type Replay struct {
 
 // New prepares a replay of frames frames at fps frames per second.
 func New(h *history.History, name string, frames, fps int) *Replay {
-	r := &Replay{h: h, name: name, frames: max(1, frames), fps: max(1, fps), w: defaultW, h2: defaultH}
+	r := &Replay{h: h, name: name, frames: max(1, frames), fps: max(1, fps), w: defaultW, h2: defaultH, scn: skyline.AllScenery, hud: skyline.DefaultHUD}
 	r.reset()
 	return r
 }
@@ -57,7 +59,17 @@ func New(h *history.History, name string, frames, fps int) *Replay {
 func (r *Replay) reset() {
 	r.city = Build(r.h, r.name, r.frames, r.fps)
 	r.city.SetLayout(skyline.NewLayout(r.w, r.h2))
+	r.city.SetScenery(r.scn)
+	r.city.SetHUD(r.hud)
 	r.applied = 0
+}
+
+// SetOptions chooses what is drawn besides the towers and which panels there
+// are. The replay starts again from the first frame; Steps may change, since
+// the summary is held longer than the bare last picture.
+func (r *Replay) SetOptions(scn skyline.Scenery, hud skyline.HUD) {
+	r.scn, r.hud = scn, hud
+	r.reset()
 }
 
 // Frames is the number of frames of the replay.
@@ -79,6 +91,8 @@ func (r *Replay) SetSize(w, h int) {
 	}
 	r.w, r.h2 = w, h
 	r.city.SetLayout(skyline.NewLayout(w, h))
+	r.city.SetScenery(r.scn)
+	r.city.SetHUD(r.hud)
 }
 
 // Grid moves the city to step (from 1 to Steps) and draws it. The city is

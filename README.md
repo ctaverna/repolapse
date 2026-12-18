@@ -110,8 +110,10 @@ repolapse [options] REPO
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
 | `--duration SECONDS` | 60 | length of the replay |
-| `--fps N` | 12 | frames per second |
+| `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
+| `--scenery LIST` | `all` | what is drawn besides the towers: `all`, `none`, or a list of `trees`, `weather`, `traffic` |
+| `--hud LIST` | `board,calendar` | which panels are drawn: `all`, `none`, or a list of `board`, `calendar`, `summary` |
 | `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
 | `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
 | `--version` | | print the version |

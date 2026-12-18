@@ -376,6 +376,42 @@ await test('the window can change size, and the picture follows', async (tab) =>
   assert(small44, 'buttons are at least 44 pixels high');
 });
 
+await test('the panel of choices changes the picture and the address, and is not in a frame', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=60&scenery=trees');
+  await ready(tab);
+  assert(await tab.eval('document.getElementById("options").hidden'), 'the panel starts closed');
+  assert(await tab.eval('!document.getElementById("options-button").disabled'), 'the button works once a history is loaded');
+  await tab.click('#options-button');
+  assert(!(await tab.eval('document.getElementById("options").hidden')), 'the button opens the panel');
+  assert((await tab.eval('document.getElementById("options-button").getAttribute("aria-expanded")')) === 'true', 'aria-expanded says so');
+  const labels = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options label")].map(l => l.textContent))'));
+  assert(labels.length >= 6 && labels.includes('Trees') && labels.includes('Calendar'), `labels ${labels}`);
+  // The address said trees only: that one is on, the others off.
+  const on = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options label")].filter(l => l.querySelector("input").checked).map(l => l.textContent))'));
+  assert(on.includes('Trees') && !on.includes('Traffic') && on.includes('Calendar'), `on: ${on}`);
+  await tab.shot('panel');
+
+  // Switching traffic on writes it in the address, and nothing breaks.
+  await tab.eval('[...document.querySelectorAll("#options label")].find(l => l.textContent === "Traffic").querySelector("input").click()');
+  await waitFor(async () => (await tab.eval('location.search')).includes('scenery=trees%2Ctraffic'), 'the address to say so');
+  // Switching all the scenery on takes it out of the address, as it is the default.
+  await tab.eval('[...document.querySelectorAll("#options label")].find(l => l.textContent === "Weather").querySelector("input").click()');
+  await waitFor(async () => !(await tab.eval('location.search')).includes('scenery'), 'the default to leave the address');
+  // The summary is held longer, so there are more steps.
+  const before = await tab.eval('Number(document.getElementById("seek").max)');
+  await tab.eval('[...document.querySelectorAll("#options label")].find(l => l.textContent === "Summary at the end").querySelector("input").click()');
+  await waitFor(async () => (await tab.eval('Number(document.getElementById("seek").max)')) > before, 'more steps with the summary');
+  await tab.key('Escape', 'Escape', { vk: 27 });
+  assert(await tab.eval('document.getElementById("options").hidden'), 'Escape closes the panel');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+
+  // In a frame the panel is not there: the address decides.
+  await tab.open('/index.html?src=small.json.gz&duration=3&embed=1');
+  await ready(tab);
+  assert((await tab.eval('getComputedStyle(document.getElementById("options-button")).display')) === 'none', 'no button in a frame');
+  assert(await tab.eval('document.getElementById("options").children.length === 0'), 'no panel built in a frame');
+});
+
 await test('both colour schemes are readable', async (tab) => {
   for (const scheme of ['dark', 'light']) {
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });

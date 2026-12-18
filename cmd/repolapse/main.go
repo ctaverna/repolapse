@@ -18,6 +18,7 @@ import (
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/plain"
 	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/scene/skyline"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -31,7 +32,7 @@ var version = "dev"
 
 const (
 	defaultDuration = 60.0
-	defaultFPS      = 12
+	defaultFPS      = 24
 )
 
 // versionString is the version to show: the one set at build time, or the
@@ -77,9 +78,18 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	sceneryFlag := fs.String("scenery", "all", "what to draw besides the towers: all, none, or a list of trees, weather, traffic")
+	hudFlag := fs.String("hud", "board,calendar", "which panels to draw: all, none, or a list of board, calendar, summary")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse [options] REPO\n")
+		printf(stderr, "       repolapse COMMAND [options] SOURCE\n\n")
+		printf(stderr, "REPO is a folder, an https:// address, or a history file.\n\n")
+		printf(stderr, "commands (repolapse COMMAND -h shows the options of each):\n")
+		printf(stderr, "  export    write the history of a repository to a file (JSON, or .gz)\n")
+		printf(stderr, "  stats     print numbers about a history\n")
+		printf(stderr, "  snapshot  print one frame, with colours\n\n")
+		printf(stderr, "options of the replay:\n")
 		fs.PrintDefaults()
 	}
 	rest, err := parseInterspersed(fs, args)
@@ -107,9 +117,19 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
+	scenery, err := skyline.ParseScenery(*sceneryFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	hud, err := skyline.ParseHUD(*hudFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
 	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout}
 	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
-		return runPlay(rest[0], opts, *duration, *fps, *color, f, stderr)
+		return runPlay(rest[0], opts, *duration, *fps, *color, scenery, hud, f, stderr)
 	}
 	return runPlain(rest[0], opts, *duration, *fps, stdout, stderr)
 }

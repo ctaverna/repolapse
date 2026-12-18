@@ -7,6 +7,7 @@
 import { Painter, chooseGrid, MIN_COLS, MIN_ROWS } from './painter.js';
 import {
   parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, MAX_FILE_BYTES,
+  enabledIn, listOf, addressOf,
 } from './logic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,7 @@ const els = {
   text: $('message-text'), progress: $('progress'), actions: $('message-actions'),
   openButton: $('open-button'), summary: $('summary'), play: $('play'), restart: $('restart'),
   seek: $('seek'), time: $('time'), fullscreen: $('fullscreen'), openSmall: $('open-small'),
-  file: $('file'), version: $('version'),
+  file: $('file'), version: $('version'), optionsButton: $('options-button'), options: $('options'),
 };
 
 const params = parseParams(location.search);
@@ -116,7 +117,9 @@ async function openBytes(bytes, label) {
     showError(`The player could not start: ${e.message}`);
     return;
   }
-  const info = repolapse.load(bytes, { duration: params.duration, fps: params.fps });
+  const info = repolapse.load(bytes, {
+    duration: params.duration, fps: params.fps, style: params.style, scenery: params.scenery, hud: params.hud,
+  });
   if (info.error) {
     showError(describeProgramError(info.error));
     return;
@@ -173,6 +176,7 @@ function start(info) {
   els.seek.value = '1';
   els.summary.textContent = '';
   hideMessage();
+  buildOptions(info.style);
   resize(true);
 
   const from = Math.min(params.t * 1000, startOf(info.steps, info.fps));
@@ -321,6 +325,14 @@ els.canvas.addEventListener('click', togglePlay);
 
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!els.options.hidden && (els.options.contains(e.target) || e.key === 'Escape')) {
+    // The panel has its own keys: Tab and Space as usual, Escape to close.
+    if (e.key === 'Escape') {
+      closeOptions();
+      els.optionsButton.focus();
+    }
+    return;
+  }
   const onRange = e.target === els.seek;
   const onButton = e.target instanceof HTMLButtonElement;
   switch (e.key) {
@@ -350,6 +362,90 @@ document.addEventListener('keydown', (e) => {
       break;
     default:
   }
+});
+
+// ---- what to show ------------------------------------------------------------
+//
+// The panel is made from what the program says can be switched for the style
+// on show, so another style gets its own panel. Each change is applied at once,
+// keeps the replay where it is, and is written in the address, so that the
+// link can be shared. It is not offered in a frame (embed): there the
+// address decides.
+
+const choices = {}; // group -> Set of the ids that are on
+let switches = [];
+
+function buildOptions(style) {
+  closeOptions();
+  els.options.replaceChildren();
+  els.optionsButton.disabled = true;
+  if (params.embed) return;
+  const list = repolapse.switches(style);
+  if (!Array.isArray(list)) return;
+  switches = list;
+  const titles = { scenery: 'Scenery', hud: 'Panels' };
+  for (const group of [...new Set(switches.map((s) => s.group))]) {
+    choices[group] = enabledIn(switches, group, params[group]);
+    const heading = document.createElement('h2');
+    heading.textContent = titles[group] || group;
+    els.options.append(heading);
+    for (const sw of switches.filter((s) => s.group === group)) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = choices[group].has(sw.id);
+      box.addEventListener('change', () => {
+        if (box.checked) choices[group].add(sw.id);
+        else choices[group].delete(sw.id);
+        applyOptions();
+      });
+      const text = document.createElement('span');
+      text.textContent = sw.label;
+      label.append(box, text);
+      els.options.append(label);
+    }
+  }
+  els.optionsButton.disabled = false;
+}
+
+function applyOptions() {
+  const lists = {};
+  for (const group of Object.keys(choices)) lists[group] = listOf(switches, group, choices[group]);
+  const result = repolapse.configure(lists);
+  if (result.error) {
+    showError(result.error);
+    return;
+  }
+  state.steps = result.steps;
+  els.seek.max = String(result.steps);
+  const step = Math.min(Math.max(state.shown, 1), result.steps);
+  state.shown = 0;
+  render(step);
+  // The address says what differs from the default, and nothing else.
+  const url = new URL(location.href);
+  for (const group of Object.keys(choices)) {
+    const text = addressOf(switches, group, choices[group]);
+    params[group] = text;
+    if (text) url.searchParams.set(group, text);
+    else url.searchParams.delete(group);
+  }
+  history.replaceState(null, '', url);
+  updateControls();
+}
+
+function closeOptions() {
+  els.options.hidden = true;
+  els.optionsButton.setAttribute('aria-expanded', 'false');
+}
+
+els.optionsButton.addEventListener('click', () => {
+  const open = els.options.hidden;
+  els.options.hidden = !open;
+  els.optionsButton.setAttribute('aria-expanded', String(open));
+  if (open) els.options.querySelector('input')?.focus();
+});
+document.addEventListener('click', (e) => {
+  if (!els.options.hidden && !els.options.contains(e.target) && !els.optionsButton.contains(e.target)) closeOptions();
 });
 
 // ---- opening a file ----------------------------------------------------------

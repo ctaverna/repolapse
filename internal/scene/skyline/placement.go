@@ -40,6 +40,8 @@ const (
 // how much room buildings have. The player calls it when the terminal changes
 // size; positions then ease toward the new places over the next frames.
 func (c *City) SetLayout(l Layout) {
+	c.rawLayout = l
+	l = l.with(layoutOpts{avenue: c.scenes.Has(Trees), board: c.hud.Has(Board), calendar: c.hud.Has(Calendar)})
 	if l.W != c.layout.W || l.H != c.layout.H {
 		c.slotSet = false
 	}

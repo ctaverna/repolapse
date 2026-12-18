@@ -29,6 +29,8 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	sceneryFlag := fs.String("scenery", "all", "what to draw besides the towers: all, none, or a list of trees, weather, traffic")
+	hudFlag := fs.String("hud", "board,calendar", "which panels to draw: all, none, or a list of board, calendar, summary")
 	frame := fs.Int("frame", 0, "the frame to show, from 1")
 	at := fs.String("at", "", "show the first frame at or after this `date` (YYYY-MM-DD)")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
@@ -54,6 +56,19 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
+	scenery, err := skyline.ParseScenery(*sceneryFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	hud, err := skyline.ParseHUD(*hudFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	if *summary {
+		hud |= skyline.Summary
+	}
 	mode, err := term.ParseMode(*color, os.Getenv, isTerminal(stdout))
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
@@ -68,6 +83,8 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	hist := src.History
 	frames := replay.FrameCount(*duration, *fps)
 	city := replay.Build(hist, src.Meta.Name, frames, *fps)
+	city.SetScenery(scenery)
+	city.SetHUD(hud)
 	city.SetLayout(skyline.NewLayout(w, h))
 
 	target := *frame

@@ -3,7 +3,7 @@
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_DURATION = 60;
-export const DEFAULT_FPS = 12;
+export const DEFAULT_FPS = 24;
 export const MAX_DURATION = 600;
 export const MAX_FPS = 60;
 
@@ -14,6 +14,12 @@ function number(value, fallback, min, max, integer) {
   return integer ? Math.round(n) : n;
 }
 
+// A list such as "trees,traffic": letters, commas and spaces only. The program
+// checks the names; this keeps odd text from going further.
+function list(value) {
+  return value && value.length <= 80 && /^[a-z, ]*$/i.test(value) ? value : '';
+}
+
 /** Reads the address of the page: what to load and how to play it. */
 export function parseParams(search) {
   const q = new URLSearchParams(search);
@@ -21,6 +27,9 @@ export function parseParams(search) {
     src: q.get('src') || '',
     duration: number(q.get('duration'), DEFAULT_DURATION, 0.1, MAX_DURATION, false),
     fps: number(q.get('fps'), DEFAULT_FPS, 1, MAX_FPS, true),
+    style: /^[a-z]{1,20}$/.test(q.get('style') || '') ? q.get('style') : '',
+    scenery: list(q.get('scenery')),
+    hud: list(q.get('hud')),
     t: number(q.get('t'), 0, 0, 1e6, false),
     loop: q.get('loop') === '1',
     embed: q.get('embed') === '1',
@@ -137,4 +146,35 @@ export async function readLimited(response, max = MAX_FILE_BYTES, onProgress = (
     at += c.length;
   }
   return out;
+}
+
+// ---- the switches of the panel ---------------------------------------------
+//
+// What can be switched depends on the style, and the program says so: each
+// switch is {group, id, label, default}. A group is a list in the address, such
+// as scenery=trees,traffic.
+
+/** The ids that are on in a group, for the text of the address ('' is the default). */
+export function enabledIn(switches, group, text) {
+  const ours = switches.filter((s) => s.group === group);
+  const names = String(text || '').toLowerCase().split(',').map((n) => n.trim()).filter(Boolean);
+  if (names.length === 0) return new Set(ours.filter((s) => s.default).map((s) => s.id));
+  if (names.includes('all')) return new Set(ours.map((s) => s.id));
+  return new Set(ours.filter((s) => names.includes(s.id)).map((s) => s.id));
+}
+
+/** The text of a group for the program: 'all', 'none', or the ids in order. */
+export function listOf(switches, group, enabled) {
+  const ours = switches.filter((s) => s.group === group);
+  const on = ours.filter((s) => enabled.has(s.id));
+  if (on.length === 0) return 'none';
+  if (on.length === ours.length) return 'all';
+  return on.map((s) => s.id).join(',');
+}
+
+/** The text of a group for the address: '' when it is the default. */
+export function addressOf(switches, group, enabled) {
+  const ours = switches.filter((s) => s.group === group);
+  const same = ours.every((s) => enabled.has(s.id) === s.default);
+  return same ? '' : listOf(switches, group, enabled);
 }

@@ -237,7 +237,7 @@ func (c *City) drawScaffold(g *cell.Grid, b *Building, left, base, wd, rows, sol
 		// No crane for this site: a hoist on the side of the scaffold.
 		top := base - max(rows, 1)
 		g.Put(left+wd, top, '┐', scaffoldFG, nil)
-		g.Put(left+wd, top+1+(frame/2)%max(1, rows), '▪', hookLoad, nil)
+		g.Put(left+wd, top+1+int(c.clock(frame)/2)%max(1, rows), '▪', hookLoad, nil)
 		return
 	}
 	top := base - max(rows, 1) - 1
