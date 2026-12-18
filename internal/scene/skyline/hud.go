@@ -240,8 +240,10 @@ func glass(g *cell.Grid, x0, y0, w, h int) {
 // count; the date, the clock and the size of the city; and the news. It never
 // says anything about the camera: the zoom is to be seen, not read.
 func (c *City) drawHeader(g *cell.Grid, frame int) {
-	pw := max(20, min(g.W-c.boardWidth(g)-3, 76))
-	glass(g, 0, 0, pw, headerRows)
+	pw := max(20, min(g.W-c.rightWidth(g)-3, 76))
+	if c.layout.Header > 1 {
+		glass(g, 0, 0, pw, c.layout.Header)
+	}
 
 	cur := c.Featured()
 	n := 0
@@ -251,6 +253,9 @@ func (c *City) drawHeader(g *cell.Grid, frame int) {
 	x := g.Text(2, 0, "repolapse", accent, nil)
 	x = g.Text(x, 0, " · "+clean(c.name), ink, nil)
 	g.Text(x+2, 0, fmt.Sprintf("commit %s/%s", group(n), group(c.Total())), dimInk, nil)
+	if c.layout.Header == 1 {
+		return
+	}
 
 	date := "----------"
 	if cur != nil {
@@ -301,7 +306,7 @@ func (c *City) drawNews(g *cell.Grid, frame, pw int) {
 			downs = append(downs, name)
 		}
 	}
-	y, x, maxX := headerRows-1, 2, pw-2
+	y, x, maxX := c.layout.Header-1, 2, pw-2
 	part := func(x int, sym, verb string, names []string, col cell.RGB) int {
 		names = oldestFirstUnique(names)
 		if len(names) == 0 || maxX-x < 14 {
@@ -332,6 +337,18 @@ func oldestFirstUnique(in []string) []string {
 }
 
 // ---- billboard -------------------------------------------------------------
+
+// rightWidth is the width of what stands at the top right, beside the header:
+// the billboard, or the calendar when it has taken its place.
+func (c *City) rightWidth(g *cell.Grid) int {
+	if bw := c.boardWidth(g); bw > 0 {
+		return bw
+	}
+	if l := c.layout; l.Calendar != CalNone && l.CalRight {
+		return l.CalBW + 1
+	}
+	return 0
+}
 
 // boardWidth is the width of the billboard, or 0 when the screen is too
 // narrow to have one.

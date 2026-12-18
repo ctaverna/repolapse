@@ -22,18 +22,28 @@ type Layout struct {
 	// Big is true when the screen is large enough for the large date. Only
 	// the legacy geometry has it.
 	Big bool
-	// Calendar is the form of the calendar under the header, CalRows the rows
-	// it takes and CalW the width of the bar of weeks.
+	// Calendar is the form of the calendar, CalRows the rows it takes, CalW
+	// the width of the bar of weeks, CalBW the width of its panel and
+	// CalX, CalY its place. It stands at the top right when the billboard is
+	// not there and the header keeps its room, and under the header
+	// otherwise.
 	Calendar CalMode
 	CalRows  int
 	CalW     int
+	CalBW    int
+	CalX     int
+	CalY     int
+	CalRight bool
 	// Legacy is the geometry of the plain output: the tall header of the
 	// first version, no avenue, one lane. It is kept so that the numbers of
 	// the plain output do not change.
 	Legacy bool
 	// BoardN is the number of authors on the billboard, BoardW its width.
 	BoardN, BoardW int
-	// TopArea is the number of rows taken by the header.
+	// Header is the number of rows of the header: 3 with the details of the
+	// commit on show and the news, 1 with the name of the repository alone.
+	Header int
+	// TopArea is the last row of the header.
 	TopArea int
 	// Top is the first row buildings may use.
 	Top int
@@ -45,8 +55,8 @@ type Layout struct {
 // PlainLayout is the geometry of the plain output: 120 by 40.
 var PlainLayout = newLayout(120, 40, layoutOpts{legacy: true, board: true})
 
-// headerRows is the number of rows of the header: the name, the date and the
-// news.
+// headerRows is the number of rows of the whole header: the name, the date and
+// the news.
 const headerRows = 3
 
 type layoutOpts struct {
@@ -54,13 +64,15 @@ type layoutOpts struct {
 	avenue   bool // an avenue of trees, when the screen is tall enough
 	board    bool // the billboard of authors
 	calendar bool // the calendar of the year
+	traffic  bool // vehicles: the street has a lane for each way, and not a thin pavement
+	details  bool // the panel of details in the header
 }
 
 // NewLayout computes the geometry of a w by h screen, with an avenue of trees
 // between the towers and the street when the screen is tall enough, and the
 // billboard of authors.
 func NewLayout(w, h int) Layout {
-	return newLayout(w, h, layoutOpts{avenue: true, board: true, calendar: true})
+	return newLayout(w, h, layoutOpts{avenue: true, board: true, calendar: true, traffic: true, details: true})
 }
 
 // Lane is the row where vehicles driving the given way (+1 right, -1 left)
@@ -83,7 +95,7 @@ func newLayout(w, h int, o layoutOpts) Layout {
 	l.Ticker = h - 1
 	l.LabelRows = 2
 	l.Street = 1
-	if o.avenue && !o.legacy && h >= 24 {
+	if o.traffic && !o.legacy && h >= 24 {
 		l.Street = 2
 	}
 	l.Ground = h - 1 - l.LabelRows - l.Street
@@ -107,30 +119,68 @@ func newLayout(w, h int, o layoutOpts) Layout {
 			header = 5
 		}
 		l.TopArea = 1 + header + 1
-	} else {
-		l.TopArea = headerRows - 1
 	}
-	// The calendar goes under the header, to the left of the billboard.
-	if o.calendar && !o.legacy && h >= 24 {
-		avail := w - 4
-		if o.board && w >= minBoardScreen {
-			avail = w - min(l.BoardW, w-4) - 5
-		}
-		switch {
-		case avail >= calCols:
-			l.Calendar, l.CalRows = CalMatrix, calMatrixRows
-		case avail-7 >= calMinBar:
-			l.Calendar, l.CalRows, l.CalW = CalBar, 1, min(calCols, avail-7)
-		}
+	l.Header = headerRows
+	if !o.details && !o.legacy {
+		l.Header = 1
 	}
+	if !o.legacy {
+		l.TopArea = l.Header - 1
+	}
+	l.placeCalendar(w, h, o)
 	// The board and the caption area also need room above the buildings.
 	l.Top = l.TopArea + 2
 	if o.board {
 		l.Top = max(l.Top, l.BoardN+3)
 	}
 	if l.Calendar != CalNone {
-		l.Top = max(l.Top, headerRows+l.CalRows+1)
+		l.Top = max(l.Top, l.CalY+l.CalRows+1)
 	}
 	l.MaxFloors = max(2, l.Base-l.Top)
 	return l
+}
+
+// headerMin is the width the header must keep when the calendar stands beside it.
+const headerMin = 44
+
+// placeCalendar chooses the form and the place of the calendar. The panels
+// are put in the first place that fits, in this order: the matrix at the top
+// right (when the billboard is not there), the matrix under the header, the
+// bar under the header. (A bar is narrow enough to stand under the header
+// whenever a matrix would not fit beside it, so it is never put at the right.)
+func (l *Layout) placeCalendar(w, h int, o layoutOpts) {
+	if !o.calendar || o.legacy || h < 24 {
+		return
+	}
+	boardW := 0
+	if o.board && w >= minBoardScreen {
+		boardW = min(l.BoardW, w-4)
+	}
+	// Under the header the calendar has the room left of the billboard.
+	under := w - 4
+	if boardW > 0 {
+		under = w - boardW - 5
+	}
+	matrixBW, barBW := calCols+4, func(n int) int { return n + 9 }
+	right := w - headerMin - 4 // the width of a panel at the top right
+	set := func(mode CalMode, rows, bar int, isRight bool) {
+		l.Calendar, l.CalRows, l.CalW, l.CalRight = mode, rows, bar, isRight
+		l.CalBW = matrixBW
+		if mode == CalBar {
+			l.CalBW = barBW(bar)
+		}
+		if isRight {
+			l.CalX, l.CalY = w-l.CalBW-1, 0
+		} else {
+			l.CalX, l.CalY = 0, l.Header
+		}
+	}
+	switch {
+	case boardW == 0 && right >= matrixBW:
+		set(CalMatrix, calMatrixRows, 0, true)
+	case under >= calCols:
+		set(CalMatrix, calMatrixRows, 0, false)
+	case under-7 >= calMinBar:
+		set(CalBar, 1, min(calCols, under-7), false)
+	}
 }

@@ -350,3 +350,65 @@ func TestPiecesOfWeatherKeepTheBackgroundOfWhatTheyFallOn(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderWithoutDetailsIsTheFirstRowAlone(t *testing.T) {
+	if got, _ := ParseHUD("details"); got != Details {
+		t.Fatalf("details parses as %v", got)
+	}
+	c := yearCity("2005-07-19")
+	c.SetLayout(NewLayout(120, 40))
+	c.Update(1)
+	c.SetHUD(DefaultHUD &^ Board &^ Calendar) // they would decide the top by themselves
+	full := c.Layout()
+	withPanel := c.Render(5)
+	c.SetHUD(DefaultHUD &^ Board &^ Calendar &^ Details)
+	l := c.Layout()
+	if l.Header != 1 || full.Header != headerRows || l.Top >= full.Top {
+		t.Fatalf("header %d against %d, top %d against %d", l.Header, full.Header, l.Top, full.Top)
+	}
+	g := c.Render(5)
+	lines := g.Lines()
+	if !strings.Contains(lines[0], "repolapse") || !strings.Contains(lines[0], "commit") {
+		t.Errorf("no name on the first row: %q", lines[0])
+	}
+	if strings.Contains(strings.Join(lines[1:3], "\n"), "2005-07-19") {
+		t.Errorf("the date is still there")
+	}
+	// No dark panel behind the name: the background is the sky's.
+	if g.At(3, 0).BG != g.At(3, l.Header+1).BG && g.At(3, 0).BG == withPanel.At(3, 0).BG {
+		t.Errorf("the first row still has the panel behind it")
+	}
+	if g.At(3, 0).BG == panel {
+		t.Errorf("the first row is on the panel colour")
+	}
+}
+
+func TestVehiclesKeepTheirLanesWithoutTrees(t *testing.T) {
+	c := yearCity("2005-07-19")
+	c.SetLayout(NewLayout(100, 40))
+	c.SetScenery(AllScenery &^ Trees)
+	l := c.Layout()
+	if l.Avenue != 0 || l.Street != 2 || l.Lane(1) == l.Lane(-1) {
+		t.Errorf("without trees: avenue %d, street %d, lanes %d and %d", l.Avenue, l.Street, l.Lane(1), l.Lane(-1))
+	}
+}
+
+func TestNoTrafficLeavesAThinPavementInsteadOfTheStreet(t *testing.T) {
+	c := yearCity("2005-07-19")
+	c.SetLayout(NewLayout(100, 40))
+	c.Update(1)
+	withStreet := c.Layout()
+	c.SetScenery(AllScenery &^ Traffic)
+	l := c.Layout()
+	if l.Street != 1 || withStreet.Street != 2 || l.MaxFloors <= withStreet.MaxFloors-1 {
+		t.Errorf("street %d against %d, floors %d against %d", l.Street, withStreet.Street, l.MaxFloors, withStreet.MaxFloors)
+	}
+	g := c.Render(5)
+	row := g.Lines()[l.Ground]
+	if strings.ContainsAny(row, "▁─▄▗▖") {
+		t.Errorf("lane marks or vehicles on the pavement: %q", row)
+	}
+	if g.At(5, l.Ground).BG == asphalt || g.At(5, l.Ground).BG == (cell.RGB{}) {
+		t.Errorf("the strip is %v: asphalt or nothing", g.At(5, l.Ground).BG)
+	}
+}

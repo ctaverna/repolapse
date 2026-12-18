@@ -281,12 +281,22 @@ function updateControls() {
   if (!loaded) return;
   const playing = clock.running;
   const label = playing ? 'Pause' : state.ended ? 'Play again' : 'Play';
-  els.play.textContent = playing ? '⏸' : '▶';
-  els.play.setAttribute('aria-label', label);
-  els.play.title = label;
+  // Only when it changes: replacing the symbol on every frame would swallow a
+  // click that starts on it, as the button under the pointer would be another
+  // one by the time the mouse is let go.
+  const symbol = playing ? '⏸' : '▶';
+  if (els.play.textContent !== symbol) els.play.textContent = symbol;
+  if (els.play.getAttribute('aria-label') !== label) {
+    els.play.setAttribute('aria-label', label);
+    els.play.title = label;
+  }
   if (document.activeElement !== els.seek) els.seek.value = String(state.shown || 1);
-  els.seek.setAttribute('aria-valuetext', `${formatTime(startOf(state.shown || 1, state.fps) / 1000)} of ${formatTime(startOf(state.steps, state.fps) / 1000)}`);
-  els.time.textContent = `${formatTime(startOf(state.shown || 1, state.fps) / 1000)} / ${formatTime(startOf(state.steps, state.fps) / 1000)}`;
+  const at = formatTime(startOf(state.shown || 1, state.fps) / 1000);
+  const total = formatTime(startOf(state.steps, state.fps) / 1000);
+  if (els.time.textContent !== `${at} / ${total}`) {
+    els.seek.setAttribute('aria-valuetext', `${at} of ${total}`);
+    els.time.textContent = `${at} / ${total}`;
+  }
 }
 
 function togglePlay() {

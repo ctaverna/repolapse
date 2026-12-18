@@ -30,7 +30,7 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
 	sceneryFlag := fs.String("scenery", "all", "what to draw besides the towers: all, none, or a list of trees, weather, traffic")
-	hudFlag := fs.String("hud", "board,calendar", "which panels to draw: all, none, or a list of board, calendar, summary")
+	hudFlag := fs.String("hud", "board,calendar,details", "which panels to draw: all, none, or a list of board, calendar, details, summary")
 	frame := fs.Int("frame", 0, "the frame to show, from 1")
 	at := fs.String("at", "", "show the first frame at or after this `date` (YYYY-MM-DD)")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")

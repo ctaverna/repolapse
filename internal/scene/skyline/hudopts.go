@@ -18,10 +18,14 @@ const (
 	// Calendar: where the replay is in the year, as a matrix of days or, on a
 	// narrow screen, a bar of weeks.
 	Calendar
+	// Details: the panel under the name of the repository, with the date and
+	// the clock, the size of the city and the news. Without it the header is
+	// the first row alone, with no dark panel behind it.
+	Details
 	// AllHUD is every panel.
-	AllHUD = Board | Summary | Calendar
+	AllHUD = Board | Summary | Calendar | Details
 	// DefaultHUD is what is drawn when nothing is asked for.
-	DefaultHUD = Board | Calendar
+	DefaultHUD = Board | Calendar | Details
 )
 
 // Has tells whether all of the panels in p are on.
@@ -41,8 +45,10 @@ func ParseHUD(list string) (HUD, error) {
 			h |= Summary
 		case "calendar":
 			h |= Calendar
+		case "details":
+			h |= Details
 		default:
-			return 0, fmt.Errorf("unknown panel %q: use all, none, board, calendar or summary", name)
+			return 0, fmt.Errorf("unknown panel %q: use all, none, board, calendar, details or summary", name)
 		}
 	}
 	return h, nil

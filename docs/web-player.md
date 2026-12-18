@@ -23,7 +23,7 @@ file in a public GitHub repository works.
 | `duration` | length of the replay, in seconds (0.1 to 600) | 60 |
 | `fps` | frames per second (1 to 60) | 24 |
 | `scenery` | what is drawn besides the towers: `all`, `none`, or a list of `trees`, `weather`, `traffic` | all |
-| `hud` | which panels: `all`, `none`, or a list of `board`, `calendar`, `summary` | board,calendar |
+| `hud` | which panels: `all`, `none`, or a list of `board`, `calendar`, `details`, `summary` | board,calendar,details |
 | `style` | the way to show the history (only `skyline` for now) | skyline |
 | `t` | start at this many seconds | 0 |
 | `loop=1` | start again at the end | off |
@@ -31,8 +31,8 @@ file in a public GitHub repository works.
 
 ## Choosing what to show
 
-The gear button opens a panel of switches: trees, weather and traffic, and the authors board, the
-calendar and the summary at the end. A switch takes effect at once, the replay goes on from where it
+The gear button opens a panel of switches: trees, weather and traffic, and the details, the authors
+board, the calendar and the summary at the end. A switch takes effect at once, the replay goes on from where it
 is, and the address changes to say what differs from the default, so the link can be shared. The
 panel is made from what the program says can be switched for the style, so another style will have
 its own switches. It is not offered inside a frame (`embed=1`): there the address decides.

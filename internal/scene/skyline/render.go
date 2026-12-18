@@ -155,6 +155,15 @@ func (c *City) drawSun(g *cell.Grid) {
 func (c *City) drawGround(g *cell.Grid, frame int) {
 	l := c.layout
 	w := g.W
+	if !c.scenes.Has(Traffic) && !l.Legacy {
+		// No traffic: no street, only a thin pavement along the towers.
+		day := 0.35 + 0.65*c.Daylight()
+		g.Fill(0, l.Ground, w, l.Street, cell.Lerp(nightPavement, pavement, day))
+		for r := 0; r < l.LabelRows; r++ {
+			g.Fill(0, l.Ground+l.Street+r, w, 1, labelStrip)
+		}
+		return
+	}
 	g.Fill(0, l.Ground, w, l.Street, asphalt)
 	for x := 0; x < w; x++ {
 		if (x/3)%2 == 0 {

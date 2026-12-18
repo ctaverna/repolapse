@@ -376,6 +376,21 @@ await test('the window can change size, and the picture follows', async (tab) =>
   assert(small44, 'buttons are at least 44 pixels high');
 });
 
+await test('a click that starts on the symbol of a button works', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=60');
+  await ready(tab);
+  const label = () => tab.eval('document.getElementById("play").getAttribute("aria-label")');
+  const before = await label();
+  // Press on the symbol, and let go a moment later, as a person does: the
+  // symbol must not be replaced in between.
+  const at = await tab.eval(`(() => { const b = document.getElementById('play').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+  await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', clickCount: 1 });
+  await sleep(300);
+  await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', clickCount: 1 });
+  await sleep(200);
+  assert((await label()) !== before, `the button did not react (${before})`);
+});
+
 await test('the panel of choices changes the picture and the address, and is not in a frame', async (tab) => {
   await tab.open('/index.html?src=small.json.gz&duration=60&scenery=trees');
   await ready(tab);

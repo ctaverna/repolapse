@@ -204,8 +204,8 @@ func TestSceneryAndPanelsFromTheOptions(t *testing.T) {
 		return string(runes)
 	}
 	def := plain(Options{Duration: 10})
-	if def != plain(Options{Duration: 10, Scenery: "all", HUD: "board,calendar"}) {
-		t.Errorf("the defaults are not 'all' and 'board,calendar'")
+	if def != plain(Options{Duration: 10, Scenery: "all", HUD: "board,calendar,details"}) {
+		t.Errorf("the defaults are not 'all' and 'board,calendar,details'")
 	}
 	if def == plain(Options{Duration: 10, Scenery: "none"}) {
 		t.Errorf("scenery=none changed nothing")

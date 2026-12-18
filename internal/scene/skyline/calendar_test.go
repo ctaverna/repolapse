@@ -25,17 +25,17 @@ func TestCalPosPutsSundayOnTop(t *testing.T) {
 		t.Errorf("the first Sunday of 2021 at %d,%d", col, row)
 	}
 	// A leap year starting on a Saturday (2000) spans 54 weeks.
-	if y := newCalData(nil).year(dayOn("2000-06-01")); y.cols != 54 {
+	if y := newCalData(nil).year(dayOn("2000-06-01"), false); y.cols != 54 {
 		t.Errorf("2000 has %d columns, want 54", y.cols)
 	}
-	if y := newCalData(nil).year(dayOn("2023-06-01")); y.cols != 53 {
+	if y := newCalData(nil).year(dayOn("2023-06-01"), false); y.cols != 53 {
 		t.Errorf("2023 has %d columns, want 53", y.cols)
 	}
 }
 
 func TestDaysOutsideTheReplayAreOff(t *testing.T) {
 	d := newCalData([]string{"2005-03-10", "2005-03-10", "2005-03-12", "2005-09-01"})
-	y := d.year(dayOn("2005-04-01"))
+	y := d.year(dayOn("2005-04-01"), false)
 	idx := func(s string) int { col, row := calPos(dayOn(s)); return col*7 + row }
 	if y.on[idx("2005-02-01")] || y.on[idx("2005-10-01")] {
 		t.Errorf("days before the first and after the last commit are in the replay")
@@ -56,7 +56,7 @@ func TestDaysOutsideTheReplayAreOff(t *testing.T) {
 
 func TestDayColoursFollowTheReplay(t *testing.T) {
 	d := newCalData([]string{"2005-03-08", "2005-03-10", "2005-03-12", "2005-03-12", "2005-03-12", "2005-12-20"})
-	y := d.year(dayOn("2005-03-11"))
+	y := d.year(dayOn("2005-03-11"), false)
 	idx := func(s string) int { col, row := calPos(dayOn(s)); return col*7 + row }
 	if got := y.dayColor(idx("2005-03-10"), d.dayScale); got == calPassed || got == calFuture || got == calOff {
 		t.Errorf("a day with a commit, gone by, is %v", got)
@@ -167,5 +167,82 @@ func TestCalendarDoesNotFlickerWithOddDates(t *testing.T) {
 			t.Fatalf("frame %d: the date went back from cell %d to %d", f, last, c.cal.today)
 		}
 		last = c.cal.today
+	}
+}
+
+func TestCalendarGoesToTheTopRightWhenTheBoardIsNotThere(t *testing.T) {
+	with := NewLayout(120, 40)
+	if with.Calendar != CalMatrix || with.CalRight || with.CalY != headerRows {
+		t.Fatalf("with the board: %+v", with)
+	}
+	c := yearCity("2005-03-10", "2005-07-19")
+	c.SetLayout(NewLayout(120, 40))
+	c.SetHUD(DefaultHUD &^ Board)
+	l := c.Layout()
+	if l.Calendar != CalMatrix || !l.CalRight || l.CalY != 0 || l.CalX+l.CalBW > l.W {
+		t.Fatalf("without the board: %+v", l)
+	}
+	c.Update(1)
+	c.Update(2)
+	g := c.Render(2)
+	if !strings.Contains(g.Lines()[0][l.CalX:], "2005") {
+		t.Errorf("no year at the top right: %q", g.Lines()[0])
+	}
+	// The header keeps its room beside the calendar.
+	if !strings.Contains(g.Lines()[1], "2005-07-19") || strings.Contains(g.Lines()[1][:l.CalX], "▀") {
+		t.Errorf("the header is crowded: %q", g.Lines()[1])
+	}
+	// The towers rise higher than under the header.
+	if l.Top >= with.Top {
+		t.Errorf("top %d with the calendar at the right against %d under the header", l.Top, with.Top)
+	}
+	// Where it does not fit beside the header, it stays under it, then becomes a bar.
+	for _, tc := range []struct {
+		w     int
+		mode  CalMode
+		right bool
+	}{{120, CalMatrix, true}, {80, CalMatrix, false}, {70, CalMatrix, false}, {50, CalBar, false}} {
+		c := yearCity("2005-03-10")
+		c.SetLayout(NewLayout(tc.w, 40))
+		c.SetHUD(DefaultHUD &^ Board)
+		if l := c.Layout(); l.Calendar != tc.mode || l.CalRight != tc.right {
+			t.Errorf("width %d: form %d right %v, want %d %v", tc.w, l.Calendar, l.CalRight, tc.mode, tc.right)
+		}
+	}
+}
+
+func TestCalendarCursorSweepsInsteadOfJumping(t *testing.T) {
+	// Two commits a quarter of a year apart: the calendar must not jump a
+	// quarter at once, but cross it over several frames, never going back.
+	c := yearCity("2005-01-05", "2005-04-05")
+	c.SetLayout(NewLayout(120, 40))
+	c.Update(1)
+	c.Update(2)
+	last, steps, biggest := c.cal.pos, 0, 0.0
+	for f := 3; f <= 80; f++ {
+		c.Update(f)
+		move := c.cal.pos - last
+		if move < 0 {
+			t.Fatalf("frame %d: the cursor went back", f)
+		}
+		if move > 0 {
+			steps++
+		}
+		biggest = max(biggest, move)
+		last = c.cal.pos
+	}
+	if last != float64(c.cal.target) {
+		t.Errorf("the cursor stopped at %v, the date is at %d", last, c.cal.target)
+	}
+	if steps < 8 || biggest > 12 {
+		t.Errorf("%d steps, the biggest %v days: that is a jump", steps, biggest)
+	}
+	// A new year starts from the 1st of January and sweeps to the date.
+	c = yearCity("2005-12-20", "2006-02-10")
+	for f := 1; f <= 40; f++ {
+		c.Update(f)
+	}
+	if c.cal.year != 2006 || c.cal.pos < 0 || c.cal.pos > float64(c.cal.target) {
+		t.Errorf("year %d pos %v target %d", c.cal.year, c.cal.pos, c.cal.target)
 	}
 }
