@@ -36,6 +36,10 @@ const (
 	// calMatrixRows is the rows of the matrix: the year, then seven days in
 	// half blocks.
 	calMatrixRows = 5
+	// calEase is the share of the distance the cursor covers in a frame, and
+	// calMinStep the least it moves, in days.
+	calEase    = 0.12
+	calMinStep = 0.4
 	// calMinBar is the narrowest bar worth drawing, in columns.
 	calMinBar = 12
 )
@@ -68,6 +72,9 @@ type calYear struct {
 	week   [calCols]int      // commits in the week
 	weekOn [calCols]bool     // some day of the week is in the replay
 	today  int               // the cell of the date on show
+	off    int               // the weekday of the 1st of January: the blank cells before it
+	pos    float64           // the day of the year the cursor has reached, eased toward target
+	target int               // the day of the year of the last commit applied
 }
 
 // calPos is the column and row of a date in the matrix of its year.
@@ -119,13 +126,20 @@ func newCalData(dates []string) *calData {
 	return d
 }
 
-// year builds the calendar of a year for the date on show.
-func (d *calData) year(now time.Time) *calYear {
+// cellOfDay is the cell of a day of the year, counted from 0.
+func (y *calYear) cellOfDay(day int) int {
+	return day + y.off // column*7 + row, as day+off is the place counted by days
+}
+
+// year builds the calendar of a year, with the cursor on the first day when
+// fromStart is true and on the date of now otherwise.
+func (d *calData) year(now time.Time, fromStart bool) *calYear {
 	y := &calYear{year: now.Year()}
 	for i := range y.count {
 		y.count[i] = -1
 	}
 	jan1 := time.Date(y.year, 1, 1, 0, 0, 0, 0, time.UTC)
+	y.off = int(jan1.Weekday())
 	for t := jan1; t.Year() == y.year; t = t.AddDate(0, 0, 1) {
 		col, row := calPos(t)
 		i := col*7 + row
@@ -136,8 +150,11 @@ func (d *calData) year(now time.Time) *calYear {
 		y.weekOn[col] = y.weekOn[col] || y.on[i]
 		y.cols = col + 1
 	}
-	col, row := calPos(now)
-	y.today = col*7 + row
+	y.target = now.YearDay() - 1
+	if !fromStart {
+		y.pos = float64(y.target)
+	}
+	y.today = y.cellOfDay(int(y.pos))
 	return y
 }
 
@@ -156,6 +173,11 @@ func calLevel(n int, scale float64) int {
 // a year. A commit of another year, as in a rebase or a merge, changes the
 // year only when it stays that way for a few frames, so the matrix does not
 // flicker.
+//
+// The dates of the commits come in jumps of days or weeks, at the pace of the
+// commits and not of the frames. The cursor of the calendar is eased toward
+// the date instead: it moves a share of the distance each frame, so the
+// calendar fills as a sweep and not by steps.
 func (c *City) updateCalendar() {
 	cm := c.Current()
 	if cm == nil || c.calData == nil {
@@ -166,19 +188,26 @@ func (c *City) updateCalendar() {
 		return
 	}
 	if c.cal == nil {
-		c.cal = c.calData.year(now)
+		c.cal = c.calData.year(now, false)
 		return
 	}
-	if now.Year() != c.cal.year {
+	y := c.cal
+	if now.Year() != y.year {
 		c.calFar++
 		if c.calFar >= max(3, c.fps/4) {
-			c.cal, c.calFar = c.calData.year(now), 0
+			// A new year: the calendar is empty and the cursor sweeps from
+			// the 1st of January to the date.
+			c.cal, c.calFar = c.calData.year(now, true), 0
+			y = c.cal
 		}
-		return
+	} else {
+		c.calFar = 0
+		y.target = max(y.target, now.YearDay()-1)
 	}
-	c.calFar = 0
-	col, row := calPos(now)
-	c.cal.today = max(c.cal.today, col*7+row)
+	if gap := float64(y.target) - y.pos; gap > 0 {
+		y.pos = math.Min(float64(y.target), y.pos+math.Max(calMinStep, gap*calEase))
+	}
+	y.today = y.cellOfDay(int(y.pos))
 }
 
 // dayColor is the colour of a day of the matrix.
@@ -208,8 +237,8 @@ func (c *City) drawCalendar(g *cell.Grid) {
 	y := c.cal
 	switch l.Calendar {
 	case CalMatrix:
-		glass(g, 0, headerRows, 2+y.cols+2, calMatrixRows)
-		g.Text(2, headerRows, fmt.Sprintf("%d", y.year), dimInk, nil)
+		glass(g, l.CalX, l.CalY, l.CalBW, calMatrixRows)
+		g.Text(l.CalX+2, l.CalY, fmt.Sprintf("%d", y.year), dimInk, nil)
 		for col := 0; col < y.cols; col++ {
 			for r := 0; r < 4; r++ {
 				top := y.dayColor(col*7+2*r, c.calData.dayScale)
@@ -217,13 +246,13 @@ func (c *City) drawCalendar(g *cell.Grid) {
 				if 2*r+1 < 7 {
 					bottom = y.dayColor(col*7+2*r+1, c.calData.dayScale)
 				}
-				g.Put(2+col, headerRows+1+r, '▀', top, &bottom)
+				g.Put(l.CalX+2+col, l.CalY+1+r, '▀', top, &bottom)
 			}
 		}
 	case CalBar:
 		n := l.CalW
-		glass(g, 0, headerRows, 2+5+n+2, 1)
-		g.Text(2, headerRows, fmt.Sprintf("%d", y.year), dimInk, nil)
+		glass(g, l.CalX, l.CalY, l.CalBW, 1)
+		g.Text(l.CalX+2, l.CalY, fmt.Sprintf("%d", y.year), dimInk, nil)
 		todayCol := y.today / 7
 		for j := 0; j < n; j++ {
 			from, to := j*y.cols/n, (j+1)*y.cols/n
@@ -250,7 +279,7 @@ func (c *City) drawCalendar(g *cell.Grid) {
 					col = calPassed
 				}
 			}
-			g.Put(7+j, headerRows, '█', col, nil)
+			g.Put(l.CalX+7+j, l.CalY, '█', col, nil)
 		}
 	}
 }

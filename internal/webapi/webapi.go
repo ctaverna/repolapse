@@ -51,6 +51,7 @@ func Switches(style string) ([]Switch, error) {
 		{"scenery", "trees", "Trees", true},
 		{"scenery", "weather", "Weather", true},
 		{"scenery", "traffic", "Traffic", true},
+		{"hud", "details", "Details", true},
 		{"hud", "board", "Authors", true},
 		{"hud", "calendar", "Calendar", true},
 		{"hud", "summary", "Summary at the end", false},

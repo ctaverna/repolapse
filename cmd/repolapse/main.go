@@ -79,7 +79,7 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
 	sceneryFlag := fs.String("scenery", "all", "what to draw besides the towers: all, none, or a list of trees, weather, traffic")
-	hudFlag := fs.String("hud", "board,calendar", "which panels to draw: all, none, or a list of board, calendar, summary")
+	hudFlag := fs.String("hud", "board,calendar,details", "which panels to draw: all, none, or a list of board, calendar, details, summary")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse [options] REPO\n")

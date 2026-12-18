@@ -76,6 +76,12 @@ makes the passing of time visible and makes the traffic mean something.
 3. The days before the first commit of the history and after the last one are drawn off, almost
    the colour of the panel, so that a partial year shows only the part that is part of the replay.
 4. The towers never rise into the calendar; without it they get its rows back.
+5. Where it stands is chosen by the layout, in the first place that fits: the matrix at the top
+   right, beside the header, when the billboard is not there; the matrix under the header; the bar
+   under the header. The header keeps at least 44 columns.
+6. The date of the calendar eases toward the date of the last commit applied, a share of the
+   distance in each frame, so it fills as a sweep and not by steps. It never goes back within a
+   year; a new year starts from the 1st of January.
 
 ## R6. Checks
 
