@@ -12,6 +12,7 @@ import (
 	"github.com/ctaverna/repolapse/internal/out/player"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/scene/skyline"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -22,7 +23,7 @@ const exitInterrupted = 130
 const fallbackW, fallbackH = 120, 40
 
 // runPlay plays the replay in the terminal.
-func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, out *os.File, stderr io.Writer) int {
+func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, scenery skyline.Scenery, hud skyline.HUD, out *os.File, stderr io.Writer) int {
 	mode, err := tcolor.ParseMode(colorFlag, os.Getenv, true)
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
@@ -45,6 +46,8 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 
 	frames := replay.FrameCount(duration, fps)
 	city := replay.Build(hist, name, frames, fps)
+	city.SetScenery(scenery)
+	city.SetHUD(hud)
 
 	in := os.Stdin
 	interactive := term.IsTerminal(int(in.Fd()))

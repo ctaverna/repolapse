@@ -12,6 +12,7 @@ import (
 
 	"github.com/ctaverna/repolapse/internal/histfile"
 	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/scene/skyline"
 )
 
 // Limits on what the page may ask for.
@@ -22,11 +23,44 @@ const (
 	MaxRows     = 200
 
 	DefaultDuration = 60.0
-	DefaultFPS      = 12
+	DefaultFPS      = 24
 )
+
+// StyleSkyline is the city that grows.
+const StyleSkyline = "skyline"
+
+// Switch is one choice the page may offer the visitor: a part of the picture
+// that can be on or off. Which switches there are depends on the style, so
+// the page builds its panel from what Switches says.
+type Switch struct {
+	// Group is the name of the list the switch belongs to in the address
+	// (for the skyline, "scenery" or "hud"), and ID its name in that list.
+	Group, ID string
+	// Label is what the page shows.
+	Label string
+	// Default tells whether it is on when the address says nothing.
+	Default bool
+}
+
+// Switches lists the choices of a style. Empty means "skyline".
+func Switches(style string) ([]Switch, error) {
+	if style != "" && style != StyleSkyline {
+		return nil, fmt.Errorf("unknown style %q: use %s", style, StyleSkyline)
+	}
+	return []Switch{
+		{"scenery", "trees", "Trees", true},
+		{"scenery", "weather", "Weather", true},
+		{"scenery", "traffic", "Traffic", true},
+		{"hud", "board", "Authors", true},
+		{"hud", "calendar", "Calendar", true},
+		{"hud", "summary", "Summary at the end", false},
+	}, nil
+}
 
 // Info is what the page learns when a file is loaded.
 type Info struct {
+	// Style is the way the history is shown: "skyline" is the only one now.
+	Style      string
 	Name       string
 	URL        string
 	Commits    int
@@ -46,15 +80,48 @@ type Player struct {
 	rows int
 }
 
+// Options say how to play a history. A zero value is the default.
+type Options struct {
+	// Duration is the length of the replay in seconds, FPS the frames a second.
+	Duration float64
+	FPS      int
+	// Style is the way to show the history. Empty means "skyline".
+	Style string
+	// Scenery and HUD are lists as the command line takes them (see
+	// skyline.ParseScenery and skyline.ParseHUD). Empty means the default.
+	Scenery string
+	HUD     string
+}
+
 // Load reads a history file (plain or gzip) and prepares a replay of
 // duration seconds at fps frames per second. Zero means the default.
 func Load(data []byte, duration float64, fps int) (p *Player, info Info, err error) {
+	return LoadWith(data, Options{Duration: duration, FPS: fps})
+}
+
+// LoadWith is Load with all the options.
+func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	defer recoverTo(&err)
+	duration, fps := o.Duration, o.FPS
 	if duration == 0 {
 		duration = DefaultDuration
 	}
 	if fps == 0 {
 		fps = DefaultFPS
+	}
+	if o.Style != "" && o.Style != StyleSkyline {
+		return nil, Info{}, fmt.Errorf("unknown style %q: use %s", o.Style, StyleSkyline)
+	}
+	scenery, hud := skyline.AllScenery, skyline.DefaultHUD
+	if o.Scenery != "" {
+		if scenery, err = skyline.ParseScenery(o.Scenery); err != nil {
+			return nil, Info{}, err
+		}
+	}
+	if o.HUD != "" {
+		if hud, err = skyline.ParseHUD(o.HUD); err != nil {
+			return nil, Info{}, err
+		}
 	}
 	if fps < 1 || fps > MaxFPS {
 		return nil, Info{}, fmt.Errorf("fps must be between 1 and %d", MaxFPS)
@@ -68,13 +135,31 @@ func Load(data []byte, duration float64, fps int) (p *Player, info Info, err err
 	}
 	frames := replay.FrameCount(duration, fps)
 	r := replay.New(h, meta.Name, frames, fps)
+	r.SetOptions(scenery, hud)
 	p = &Player{r: r, name: meta.Name, cols: 120, rows: 40}
 	info = Info{
-		Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
+		Style: StyleSkyline, Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
 		Commits: len(h.Commits), Authors: len(h.Authors()), Files: len(h.Files()),
 		Steps: r.Steps(), Frames: frames, FPS: fps,
 	}
 	return p, info, nil
+}
+
+// Configure changes what is drawn, with lists as in Options. The replay goes
+// on from where the page is; it returns the number of steps, which can change
+// (the summary is held longer than the bare last picture).
+func (p *Player) Configure(scenery, hud string) (steps int, err error) {
+	defer recoverTo(&err)
+	scn, err := skyline.ParseScenery(scenery)
+	if err != nil {
+		return 0, err
+	}
+	h, err := skyline.ParseHUD(hud)
+	if err != nil {
+		return 0, err
+	}
+	p.r.SetOptions(scn, h)
+	return p.r.Steps(), nil
 }
 
 // SetSize sets the size of the picture in cells.

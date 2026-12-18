@@ -132,7 +132,7 @@ func TestSunByDayMoonByNight(t *testing.T) {
 	}
 }
 
-func TestStreetHasLaneMarksAndCars(t *testing.T) {
+func TestStreetHasLaneMarksAndVehicles(t *testing.T) {
 	c := cityAt(12, 30)
 	g := c.Render(30)
 	y := c.layout.Ground
@@ -141,12 +141,12 @@ func TestStreetHasLaneMarksAndCars(t *testing.T) {
 		t.Errorf("no lane marks in %q", row)
 	}
 	if !strings.ContainsAny(row, "▄▗▖") {
-		t.Errorf("no cars in %q", row)
+		t.Errorf("no vehicles in %q", row)
 	}
-	// Cars drive: the street is not the same one frame later.
-	h1, h2 := strings.Join(c.Render(30).Lines()[y:y+1], ""), strings.Join(c.Render(60).Lines()[y:y+1], "")
+	// Vehicles drive: the street is not the same one frame later.
+	h1, h2 := strings.Join(c.Render(30).Lines()[y:y+1], ""), strings.Join(c.Render(31).Lines()[y:y+1], "")
 	if h1 == h2 {
-		t.Errorf("the cars did not move in 30 frames")
+		t.Errorf("the vehicles did not move in a frame")
 	}
 }
 

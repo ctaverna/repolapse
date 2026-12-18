@@ -136,6 +136,7 @@ func TestPlayEntersAndRestores(t *testing.T) {
 
 func TestLastPicturesHoldTheSummary(t *testing.T) {
 	o, _, rec := options(t)
+	o.City.SetHUD(skyline.AllHUD)
 	if _, err := Play(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

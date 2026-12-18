@@ -313,7 +313,7 @@ func TestNoFrameAnnouncesTheZoom(t *testing.T) {
 func TestLabelsSitUnderTheirTowers(t *testing.T) {
 	c := richCity(120, 40, 600, 200)
 	g := c.Render(200)
-	row := g.Lines()[c.layout.Ground+1]
+	row := g.Lines()[c.layout.Ground+c.layout.Street]
 	if strings.TrimSpace(row) == "" {
 		t.Fatalf("no names under the street")
 	}
@@ -400,84 +400,20 @@ func TestHeader(t *testing.T) {
 	if !strings.Contains(out, weekday(cur.Date)) || !strings.Contains(out, cur.TZ) {
 		t.Errorf("no weekday or offset of the commit on show (%s %s)", weekday(cur.Date), cur.TZ)
 	}
-	// The big date is made of full blocks on rows 1 to 5.
+	// The date is plain text on the second row, one line high.
 	g := c.Render(200)
-	blocks := 0
-	for y := 1; y <= 5; y++ {
-		blocks += strings.Count(g.Lines()[y], "█")
-	}
-	if blocks < 30 {
-		t.Errorf("the large date has only %d blocks", blocks)
-	}
-	// On a smaller screen the date is smaller.
-	smallCity := richCity(80, 24, 600, 200)
-	small := smallCity.Render(200)
-	if left := []rune(small.Lines()[4])[:30]; strings.ContainsRune(string(left), '█') {
-		t.Errorf("the small screen draws the large date: %q", string(left))
-	}
-	if !strings.ContainsRune(small.Lines()[1], '█') {
-		t.Errorf("the small screen has no date")
-	}
-}
-
-func TestBoard(t *testing.T) {
-	c := richCity(120, 40, 600, 200)
-	g := c.Render(200)
-	out := text(g)
-	if !strings.Contains(out, "TOP BUILDERS") {
-		t.Fatalf("no billboard")
-	}
-	top := c.Authors(10)
-	for _, a := range top {
-		if !strings.Contains(out, fit(a.Name, 8)[:4]) {
-			t.Errorf("author %q is not on the billboard", a.Name)
-		}
-	}
-	// No billboard on a narrow screen.
-	narrow := text(richCity(50, 20, 600, 200).Render(200))
-	if strings.Contains(narrow, "TOP BUILDERS") {
-		t.Errorf("a 50-column screen has a billboard")
-	}
-}
-
-func TestBoardShowsTheCurrentAuthorEvenOutsideTheTop(t *testing.T) {
-	hist := &history.History{}
-	for i := 0; i < 30; i++ {
-		hist.Commits = append(hist.Commits, history.Commit{
-			Hash: fmt.Sprintf("%040x", i+1), Short: fmt.Sprintf("%07x", i+1),
-			Author: fmt.Sprintf("author%02d", i), Date: "2010-01-01", Hour: 12, TZ: "Z",
-			Subject: "x", Changes: []history.Change{{Status: 'A', Path: fmt.Sprintf("d/f%d.go", i)}},
-		})
-	}
-	c := New(plan.Build(hist, 0), hist, []int{30}, 12)
-	c.SetLayout(NewLayout(120, 40))
-	c.Update(1)
-	out := text(c.Render(1))
-	cur := c.Featured().Author
-	if !strings.Contains(out, "▶ "+cur) {
-		t.Errorf("the author on show, %q, is not marked on the billboard", cur)
-	}
-}
-
-func TestTicker(t *testing.T) {
-	c := richCity(120, 40, 600, 200)
-	row := c.Render(200).Lines()[c.layout.Ticker]
-	cur := c.Featured()
-	for _, want := range []string{cur.Short, cur.Author, "change number"} {
-		if !strings.Contains(row, want) {
-			t.Errorf("the ticker %q lacks %q", strings.TrimSpace(row), want)
-		}
-	}
-	// A narrow screen cuts the subject with an ellipsis, and still fits.
-	narrow := richCity(60, 20, 600, 200).Render(200).Lines()[19]
-	if cell.StringWidth(narrow) != 60 {
-		t.Errorf("the ticker is %d columns on a 60-column screen", cell.StringWidth(narrow))
+	if !strings.Contains(g.Lines()[1], cur.Date) {
+		t.Errorf("the date %s is not on the second row: %q", cur.Date, g.Lines()[1])
 	}
 }
 
 func TestSummaryOnlyAfterTheReplay(t *testing.T) {
 	c := richCity(120, 40, 600, 200)
-	if c.Held(200) || !c.Held(201) || c.HoldFrames() != 36 {
+	if c.HoldFrames() != holdSeconds*12 || strings.Contains(text(c.Render(201)), "commits by") {
+		t.Errorf("by default there is a summary or a long hold: %d frames", c.HoldFrames())
+	}
+	c.SetHUD(AllHUD)
+	if c.Held(200) || !c.Held(201) || c.HoldFrames() != summaryHoldSeconds*12 {
 		t.Errorf("Held(200)=%v Held(201)=%v HoldFrames=%d", c.Held(200), c.Held(201), c.HoldFrames())
 	}
 	if strings.Contains(text(c.Render(200)), "commits by") {

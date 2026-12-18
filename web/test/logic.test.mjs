@@ -2,21 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited,
+  parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, enabledIn, listOf, addressOf,
 } from '../logic.js';
 
 test('parseParams reads the address, with defaults and limits', () => {
-  assert.deepEqual(parseParams(''), { src: '', duration: 60, fps: 12, t: 0, loop: false, embed: false });
+  assert.deepEqual(parseParams(''), { src: '', duration: 60, fps: 24, style: '', scenery: '', hud: '', t: 0, loop: false, embed: false });
   const p = parseParams('?src=https%3A%2F%2Fexample.org%2Fa.json.gz&duration=30&fps=24&t=5.5&loop=1&embed=1');
-  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, fps: 24, t: 5.5, loop: true, embed: true });
+  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, fps: 24, style: '', scenery: '', hud: '', t: 5.5, loop: true, embed: true });
   // Out of range or not a number: the default.
-  assert.equal(parseParams('?fps=0').fps, 12);
-  assert.equal(parseParams('?fps=1000').fps, 12);
-  assert.equal(parseParams('?fps=abc').fps, 12);
+  assert.equal(parseParams('?fps=0').fps, 24);
+  assert.equal(parseParams('?fps=1000').fps, 24);
+  assert.equal(parseParams('?fps=abc').fps, 24);
   assert.equal(parseParams('?duration=-3').duration, 60);
   assert.equal(parseParams('?duration=100000').duration, 60);
   assert.equal(parseParams('?t=-1').t, 0);
   assert.equal(parseParams('?fps=12.4').fps, 12);
+  assert.equal(parseParams('?scenery=trees,%20traffic').scenery, 'trees, traffic');
+  assert.equal(parseParams('?hud=none').hud, 'none');
+  assert.equal(parseParams('?hud=%3Cscript%3E').hud, '');
+  assert.equal(parseParams('?scenery=' + 'a'.repeat(81)).scenery, '');
 });
 
 test('checkSrc accepts https and relative addresses, nothing else', () => {
@@ -116,4 +120,39 @@ test('readLimited joins chunks and reports progress', async () => {
 test('readLimited stops at the limit, with the length announced or not', async () => {
   await assert.rejects(readLimited(fakeResponse([new Uint8Array(5)], 500), 10), { code: 'too-large' });
   await assert.rejects(readLimited(fakeResponse([new Uint8Array(6), new Uint8Array(6)]), 10), { code: 'too-large' });
+});
+
+const switches = [
+  { group: 'scenery', id: 'trees', label: 'Trees', default: true },
+  { group: 'scenery', id: 'weather', label: 'Weather', default: true },
+  { group: 'scenery', id: 'traffic', label: 'Traffic', default: true },
+  { group: 'hud', id: 'board', label: 'Authors', default: true },
+  { group: 'hud', id: 'summary', label: 'Summary', default: false },
+];
+
+test('the switches follow the defaults and the address', () => {
+  assert.deepEqual([...enabledIn(switches, 'scenery', '')], ['trees', 'weather', 'traffic']);
+  assert.deepEqual([...enabledIn(switches, 'hud', '')], ['board']);
+  assert.deepEqual([...enabledIn(switches, 'hud', 'all')], ['board', 'summary']);
+  assert.deepEqual([...enabledIn(switches, 'scenery', 'none')], []);
+  assert.deepEqual([...enabledIn(switches, 'scenery', 'Trees, traffic')], ['trees', 'traffic']);
+  assert.deepEqual([...enabledIn(switches, 'scenery', 'rain')], []);
+});
+
+test('the lists for the program and for the address', () => {
+  const all = new Set(['trees', 'weather', 'traffic']);
+  assert.equal(listOf(switches, 'scenery', all), 'all');
+  assert.equal(listOf(switches, 'scenery', new Set()), 'none');
+  assert.equal(listOf(switches, 'scenery', new Set(['traffic', 'trees'])), 'trees,traffic');
+  // The address keeps only what differs from the default.
+  assert.equal(addressOf(switches, 'scenery', all), '');
+  assert.equal(addressOf(switches, 'scenery', new Set(['trees'])), 'trees');
+  assert.equal(addressOf(switches, 'hud', new Set(['board'])), '');
+  assert.equal(addressOf(switches, 'hud', new Set()), 'none');
+  assert.equal(addressOf(switches, 'hud', new Set(['board', 'summary'])), 'all');
+});
+
+test('the style in the address is a plain word', () => {
+  assert.equal(parseParams('?style=skyline').style, 'skyline');
+  assert.equal(parseParams('?style=../x').style, '');
 });
