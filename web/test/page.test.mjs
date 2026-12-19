@@ -70,10 +70,13 @@ test('the page sends nothing to anyone but the file it was asked to load', () =>
   const player = read('player.js');
   assert.match(player, /credentials: 'omit'/);
   assert.match(player, /referrerPolicy: 'no-referrer'/);
-  // The only message to another window carries a type and a name.
+  // The messages to another window: the end, with a type and a name; and,
+  // in a frame with options=1, the choices, with a type and the lists only.
   const posts = [...player.matchAll(/postMessage\(([^;]*)\);/g)].map((m) => m[1]);
-  assert.equal(posts.length, 1);
+  assert.equal(posts.length, 2);
   assert.match(posts[0], /\{ type: 'repolapse-ended', name: state\.info\.name \}/);
+  assert.match(posts[1], /^message, '\*'$/);
+  assert.match(player, /const message = \{ type: 'repolapse-options' \};\n\s*for \(const group of Object\.keys\(choices\)\) message\[group\] = params\[group\];/);
 });
 
 test('the page does not try to keep itself out of a frame', () => {

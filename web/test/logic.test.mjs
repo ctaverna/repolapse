@@ -6,9 +6,13 @@ import {
 } from '../logic.js';
 
 test('parseParams reads the address, with defaults and limits', () => {
-  assert.deepEqual(parseParams(''), { src: '', duration: 60, fps: 24, style: '', scenery: '', hud: '', t: 0, loop: false, embed: false });
+  assert.deepEqual(parseParams(''), { src: '', duration: 60, fps: 24, style: '', scenery: '', hud: '', t: 0, loop: false, embed: false, options: false, font: 0 });
   const p = parseParams('?src=https%3A%2F%2Fexample.org%2Fa.json.gz&duration=30&fps=24&t=5.5&loop=1&embed=1');
-  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, fps: 24, style: '', scenery: '', hud: '', t: 5.5, loop: true, embed: true });
+  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, fps: 24, style: '', scenery: '', hud: '', t: 5.5, loop: true, embed: true, options: false, font: 0 });
+  assert.equal(parseParams('?embed=1&options=1').options, true);
+  assert.equal(parseParams('?options=yes').options, false);
+  assert.equal(parseParams('?font=12').font, 12);
+  assert.equal(parseParams('?font=3').font, 0);
   // Out of range or not a number: the default.
   assert.equal(parseParams('?fps=0').fps, 24);
   assert.equal(parseParams('?fps=1000').fps, 24);

@@ -33,6 +33,8 @@ export function parseParams(search) {
     t: number(q.get('t'), 0, 0, 1e6, false),
     loop: q.get('loop') === '1',
     embed: q.get('embed') === '1',
+    options: q.get('options') === '1',
+    font: number(q.get('font'), 0, 8, 40, true),
   };
 }
 

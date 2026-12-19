@@ -70,7 +70,7 @@ const server = createServer((req, res) => {
   } else if (path === '/host.html') {
     // A page that holds the player in a frame and listens to it.
     body = Buffer.from('<!doctype html><title>host</title><iframe id="f" width="800" height="500"></iframe>' +
-      '<script>window.ended=null;addEventListener("message",e=>{window.ended=e.data});' +
+      '<script>window.ended=null;window.messages=[];addEventListener("message",e=>{window.messages.push(e.data);if(e.data.type==="repolapse-ended")window.ended=e.data});' +
       'document.getElementById("f").src="/index.html"+location.search</script>');
     type = 'text/html';
   } else if (path in extra && extra[path]) {
@@ -354,6 +354,21 @@ await test('inside a frame (embed) only the picture and one control show, and th
   const data = JSON.parse(msg);
   assert(data.type === 'repolapse-ended' && typeof data.name === 'string' && Object.keys(data).length === 2, `message ${msg}`);
   await tab.shot('embed');
+});
+
+await test('a frame with options=1 has the gear button, and tells the page of each change', async (tab) => {
+  await tab.open('/host.html?embed=1&options=1&src=small.json.gz&duration=60');
+  const inFrame = (js) => tab.eval(`(() => { const d = document.getElementById('f').contentDocument; return ${js}; })()`);
+  await waitFor(() => inFrame('d && d.getElementById("seek") && !d.getElementById("options-button").disabled'), 'the frame to load');
+  assert((await inFrame('getComputedStyle(d.getElementById("options-button")).display')) !== 'none', 'the gear button shows');
+  assert((await inFrame('getComputedStyle(d.getElementById("seek")).display')) === 'none', 'the other controls stay hidden');
+  await inFrame('(d.getElementById("options-button").click(), true)');
+  assert(await inFrame('!d.getElementById("options").hidden && getComputedStyle(d.getElementById("options")).display !== "none"'), 'the panel opens');
+  await inFrame('([...d.querySelectorAll("#options label")].find(l => l.textContent === "Traffic").querySelector("input").click(), true)');
+  await waitFor(() => tab.eval('window.messages.some(m => m.type === "repolapse-options")'), 'the message to the page');
+  const msg = JSON.parse(await tab.eval('JSON.stringify(window.messages.find(m => m.type === "repolapse-options"))'));
+  assert(msg.scenery === 'trees,weather' && msg.hud === '', `message ${JSON.stringify(msg)}`);
+  await tab.shot('embed-options');
 });
 
 await test('the window can change size, and the picture follows', async (tab) => {
