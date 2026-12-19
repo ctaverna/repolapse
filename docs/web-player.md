@@ -28,6 +28,8 @@ file in a public GitHub repository works.
 | `t` | start at this many seconds | 0 |
 | `loop=1` | start again at the end | off |
 | `embed=1` | only the picture and a play button (below) | off |
+| `font=N` | the font size, in pixels, to start from (8 to 40): a smaller font gives more cells and a sharper picture | 16 |
+| `options=1` | with `embed=1`: also the button of the panel of choices | off |
 
 ## Choosing what to show
 
@@ -35,7 +37,7 @@ The gear button opens a panel of switches: trees, weather and traffic, and the d
 board, the calendar and the summary at the end. A switch takes effect at once, the replay goes on from where it
 is, and the address changes to say what differs from the default, so the link can be shared. The
 panel is made from what the program says can be switched for the style, so another style will have
-its own switches. It is not offered inside a frame (`embed=1`): there the address decides.
+its own switches. Inside a frame (`embed=1`) it is offered only with `options=1` (see below).
 
 Keys: space plays and pauses, left and right move one second, `Home` goes to the start, `f` is
 full screen. A click or a tap on the picture plays and pauses. When the system asks for reduced
@@ -50,6 +52,11 @@ has it, and a play button.
 
 When the replay ends, the player sends the page that holds it `{type: "repolapse-ended", name: NAME}`
 with `postMessage`, so that the page can go on to the next one.
+
+With `options=1` the frame also shows the gear button. The address that changes is the frame's, which
+the visitor does not see, so each change is also sent to the page that holds it:
+`{type: "repolapse-options", scenery: LIST, hud: LIST}`, with an empty list for the default. The
+page can put them in the address of the next replay it loads, so the choices carry over.
 
 ## What it will and will not do
 

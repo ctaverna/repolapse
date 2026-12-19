@@ -22,6 +22,7 @@ const els = {
 const params = parseParams(location.search);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (params.embed) document.body.classList.add('embed');
+if (params.embed && params.options) document.body.classList.add('with-options');
 
 const state = {
   loaded: false,
@@ -238,7 +239,7 @@ function resize(force = false) {
   if (!state.loaded && !force) return;
   if (ratio === null) ratio = painter.measureWidthRatio();
   const rect = els.stage.getBoundingClientRect();
-  const g = chooseGrid(rect.width, rect.height, ratio);
+  const g = chooseGrid(rect.width, rect.height, ratio, params.font || undefined);
   if (!force && painter.cols === g.cols && painter.rows === g.rows && painter.fontSize === g.fontSize) return;
   painter.fontSize = g.fontSize;
   painter.setGrid(g.cols, g.rows, g.fontSize);
@@ -379,8 +380,9 @@ document.addEventListener('keydown', (e) => {
 // The panel is made from what the program says can be switched for the style
 // on show, so another style gets its own panel. Each change is applied at once,
 // keeps the replay where it is, and is written in the address, so that the
-// link can be shared. It is not offered in a frame (embed): there the
-// address decides.
+// link can be shared. In a frame (embed) it is offered only when the address
+// asks for it (options=1); the address of a frame is not the one people see,
+// so each change is also told to the page that holds the frame.
 
 const choices = {}; // group -> Set of the ids that are on
 let switches = [];
@@ -389,7 +391,7 @@ function buildOptions(style) {
   closeOptions();
   els.options.replaceChildren();
   els.optionsButton.disabled = true;
-  if (params.embed) return;
+  if (params.embed && !params.options) return;
   const list = repolapse.switches(style);
   if (!Array.isArray(list)) return;
   switches = list;
@@ -440,6 +442,11 @@ function applyOptions() {
     else url.searchParams.delete(group);
   }
   history.replaceState(null, '', url);
+  if (params.embed && window.parent !== window) {
+    const message = { type: 'repolapse-options' };
+    for (const group of Object.keys(choices)) message[group] = params[group];
+    window.parent.postMessage(message, '*');
+  }
   updateControls();
 }
 

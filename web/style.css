@@ -165,6 +165,10 @@ input[type="range"]:focus-visible {
 body.embed #controls { position: absolute; right: .5rem; bottom: .5rem; padding: 0; background: transparent; border: 0; }
 body.embed #controls > :not(#play) { display: none; }
 body.embed #options { display: none; }
+/* options=1: the gear button beside play, and its panel above them. */
+body.embed.with-options #controls { gap: .5rem; }
+body.embed.with-options #controls > #options-button { display: inline-block; background: color-mix(in srgb, var(--panel) 85%, transparent); }
+body.embed.with-options #options:not([hidden]) { display: block; right: .5rem; bottom: calc(44px + 1rem); max-height: calc(100% - 44px - 1.5rem); }
 body.embed #play { background: color-mix(in srgb, var(--panel) 85%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
