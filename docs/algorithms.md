@@ -242,8 +242,8 @@ snapshot, the web player, the plain output) sees only the `scene.Scene` interfac
 - **Panels and scenery.** The panels are the same for every style (`scene.Panels`: header,
   board, calendar, ticker, summary); the calendar and the billboard are the city's own code
   (`skyline.CalendarPanel`, `skyline.DrawBoard`). The scenery is each style's own
-  (`territory.Scenery`: gaps and flash for the treemap; motion, ripple, halo, pulse and flash
-  for the petri dish), parsed by the same `scene.ParseList`.
+  (`territory.Scenery`: gaps, flash and fade for the treemap; motion, life, flash and fade for
+  the petri dish), parsed by the same `scene.ParseList`.
 
 ## Known limits
 

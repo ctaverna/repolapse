@@ -248,7 +248,7 @@ history.
 
 ```bash
 repolapse --style treemap go
-repolapse --style petri --hud header,ticker --scenery motion,ripple go.json.gz
+repolapse --style petri --hud header,ticker --scenery motion,fade go.json.gz
 ```
 
 ## Good to know
