@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestGoldenFrames(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// 24 frames, then the summary.
 			got := frameGolden(c.shape, []int{2, 12, 24, 25})
-			path := filepath.Join("testdata", c.name+".golden")
+			path := filepath.Join("testdata", c.name+goldenSuffix())
 			if *updateGolden {
 				if err := os.MkdirAll("testdata", 0o755); err != nil {
 					t.Fatal(err)
@@ -82,11 +83,25 @@ func TestGoldenFrames(t *testing.T) {
 			}
 			want, err := os.ReadFile(path)
 			if err != nil {
-				t.Fatalf("%v (run with -update to create it)", err)
+				t.Fatalf("%v (run with -update to create it); the frames are:\n%s", err, got)
 			}
 			if wantText := strings.ReplaceAll(string(want), "\r\n", "\n"); got != wantText {
-				t.Errorf("the frames differ from %s (run with -update after checking the change)", path)
+				t.Errorf("the frames differ from %s (run with -update after checking the change); they are:\n%s", path, got)
 			}
 		})
 	}
+}
+
+// goldenSuffix is the end of the name of the golden files for this machine.
+// Go fuses a multiplication and an addition into one instruction on some
+// processors, which rounds once instead of twice; the map is made of many
+// such sums (noise, forces, colours), and a difference in the last bit can
+// move a colony by a site. So those processors have golden files of their
+// own.
+func goldenSuffix() string {
+	switch runtime.GOARCH {
+	case "arm64", "ppc64", "ppc64le", "s390x", "riscv64", "loong64":
+		return ".fma.golden"
+	}
+	return ".golden"
 }
