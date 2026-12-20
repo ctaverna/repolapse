@@ -21,7 +21,9 @@ test('the page loads nothing from another site', () => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/<!--[\s\S]*?-->/g, '');
     const urls = code.match(/https?:\/\/[^\s"'`)<>]+/g) || [];
     // The only address a script may hold is the one in a message to the visitor.
-    assert.deepEqual(urls.filter((u) => !/example\.org|^https:\/\/$/.test(u)), [], `${name} names a site`);
+    // The one exception: stats.js, which names the address of the count (and no other).
+    const allowed = name.endsWith('stats.js') ? /^https:\/\/www\.google-analytics\.com\/mp\/collect$/ : /(?!)/;
+    assert.deepEqual(urls.filter((u) => !/example\.org|^https:\/\/$/.test(u) && !allowed.test(u)), [], `${name} names a site`);
   }
   assert.ok(!/@import|url\(/.test(css), 'the style loads nothing');
   assert.ok(!/<link[^>]+href="https?:/.test(html) && !/<script[^>]+src="https?:/.test(html) && !/<img/.test(html));
