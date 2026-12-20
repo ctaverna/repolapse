@@ -19,10 +19,16 @@ var updateRunes = flag.Bool("update-runes", false, "rewrite web/test/used-runes.
 // of it: web/test/used-runes.json is checked in, and the page's own test
 // checks that every character in it can be drawn.
 func TestUsedRunesAreListedForTheWebPlayer(t *testing.T) {
+	// Every scene the web player can show: the city and the territory map.
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	more, err := filepath.Glob(filepath.Join("..", "territory", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, more...)
 	used := map[rune]bool{}
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

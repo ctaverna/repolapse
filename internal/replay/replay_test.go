@@ -138,18 +138,10 @@ func TestSeekBackOnGo(t *testing.T) {
 	t.Logf("on to step 500: %v", time.Since(start).Round(time.Millisecond))
 }
 
-func TestGroupDigits(t *testing.T) {
-	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 12795: "12,795", 1234567: "1,234,567"} {
-		if got := groupDigits(n); got != want {
-			t.Errorf("groupDigits(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestSummary(t *testing.T) {
 	r := New(cityRepo(t), "demo", 60, 12)
 	r.Grid(r.Steps())
-	got := Summary("demo", r.City())
+	got := Summary("demo", r.Scene())
 	if !strings.HasPrefix(got, "demo: 8 commits, 2 authors, ") || !strings.HasSuffix(got, " buildings.") {
 		t.Errorf("summary %q", got)
 	}

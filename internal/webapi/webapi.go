@@ -9,10 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/ctaverna/repolapse/internal/histfile"
 	"github.com/ctaverna/repolapse/internal/replay"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/scene"
 )
 
 // Limits on what the page may ask for.
@@ -26,8 +27,24 @@ const (
 	DefaultFPS      = 24
 )
 
-// StyleSkyline is the city that grows.
-const StyleSkyline = "skyline"
+// The styles, as the address of the page names them.
+const (
+	// StyleSkyline is the city that grows.
+	StyleSkyline = replay.StyleSkyline
+	// StyleTreemap is the territory map with tiles packed in rectangles.
+	StyleTreemap = replay.StyleTreemap
+	// StylePetri is the territory map with colonies that grow in a dish.
+	StylePetri = replay.StylePetri
+)
+
+// labels are what the page shows for each name of a list.
+var labels = map[string]string{
+	"trees": "Trees", "weather": "Weather", "traffic": "Traffic",
+	"gaps": "Gaps (big tiles)", "flash": "Flash on change",
+	"motion": "Motion", "life": "Life", "fade": "Grey with age",
+	"header": "Header", "board": "Authors", "calendar": "Calendar", "ticker": "Ticker",
+	"summary": "Summary at the end",
+}
 
 // Switch is one choice the page may offer the visitor: a part of the picture
 // that can be on or off. Which switches there are depends on the style, so
@@ -44,23 +61,28 @@ type Switch struct {
 
 // Switches lists the choices of a style. Empty means "skyline".
 func Switches(style string) ([]Switch, error) {
-	if style != "" && style != StyleSkyline {
-		return nil, fmt.Errorf("unknown style %q: use %s", style, StyleSkyline)
+	switch style {
+	case "":
+		style = StyleSkyline
+	case StyleSkyline, StyleTreemap, StylePetri:
+	default:
+		return nil, fmt.Errorf("unknown style %q: use %s", style, strings.Join(replay.Styles, ", "))
 	}
-	return []Switch{
-		{"scenery", "trees", "Trees", true},
-		{"scenery", "weather", "Weather", true},
-		{"scenery", "traffic", "Traffic", true},
-		{"hud", "details", "Details", true},
-		{"hud", "board", "Authors", true},
-		{"hud", "calendar", "Calendar", true},
-		{"hud", "summary", "Summary at the end", false},
-	}, nil
+	// The scenery is each style's own, all on by default; the panels are the
+	// same for every style, all on but the summary.
+	var out []Switch
+	for _, id := range replay.SceneryNames(style) {
+		out = append(out, Switch{"scenery", id, labels[id], true})
+	}
+	for _, id := range scene.PanelNames {
+		out = append(out, Switch{"hud", id, labels[id], id != "summary"})
+	}
+	return out, nil
 }
 
 // Info is what the page learns when a file is loaded.
 type Info struct {
-	// Style is the way the history is shown: "skyline" is the only one now.
+	// Style is the way the history is shown: skyline, treemap or petri.
 	Style      string
 	Name       string
 	URL        string
@@ -110,19 +132,9 @@ func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	if fps == 0 {
 		fps = DefaultFPS
 	}
-	if o.Style != "" && o.Style != StyleSkyline {
-		return nil, Info{}, fmt.Errorf("unknown style %q: use %s", o.Style, StyleSkyline)
-	}
-	scenery, hud := skyline.AllScenery, skyline.DefaultHUD
-	if o.Scenery != "" {
-		if scenery, err = skyline.ParseScenery(o.Scenery); err != nil {
-			return nil, Info{}, err
-		}
-	}
-	if o.HUD != "" {
-		if hud, err = skyline.ParseHUD(o.HUD); err != nil {
-			return nil, Info{}, err
-		}
+	look, err := replay.ParseLook(o.Style, o.Scenery, o.HUD)
+	if err != nil {
+		return nil, Info{}, err
 	}
 	if fps < 1 || fps > MaxFPS {
 		return nil, Info{}, fmt.Errorf("fps must be between 1 and %d", MaxFPS)
@@ -136,30 +148,44 @@ func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	}
 	frames := replay.FrameCount(duration, fps)
 	r := replay.New(h, meta.Name, frames, fps)
-	r.SetOptions(scenery, hud)
+	r.SetLook(look)
 	p = &Player{r: r, name: meta.Name, cols: 120, rows: 40}
 	info = Info{
-		Style: StyleSkyline, Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
+		Style: look.Style, Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
 		Commits: len(h.Commits), Authors: len(h.Authors()), Files: len(h.Files()),
 		Steps: r.Steps(), Frames: frames, FPS: fps,
 	}
 	return p, info, nil
 }
 
-// Configure changes what is drawn, with lists as in Options. The replay goes
-// on from where the page is; it returns the number of steps, which can change
-// (the summary is held longer than the bare last picture).
-func (p *Player) Configure(scenery, hud string) (steps int, err error) {
+// Styles lists the styles the page may offer, the default first.
+func Styles() []string { return append([]string(nil), replay.Styles...) }
+
+// Style is the style on show.
+func (p *Player) Style() string { return p.r.Look().Style }
+
+// Configure changes the style and what is drawn, with lists as in Options;
+// an empty style keeps the one on show. The replay goes on from where the
+// page is; it returns the number of steps, which can change (the summary is
+// held longer than the bare last picture). The scenery list is the one of the
+// style asked for.
+func (p *Player) Configure(style, scenery, hud string) (steps int, err error) {
 	defer recoverTo(&err)
-	scn, err := skyline.ParseScenery(scenery)
+	if style == "" {
+		style = p.r.Look().Style
+	}
+	// An empty list is none, as the page sends it when every switch is off.
+	if scenery == "" {
+		scenery = "none"
+	}
+	if hud == "" {
+		hud = "none"
+	}
+	look, err := replay.ParseLook(style, scenery, hud)
 	if err != nil {
 		return 0, err
 	}
-	h, err := skyline.ParseHUD(hud)
-	if err != nil {
-		return 0, err
-	}
-	p.r.SetOptions(scn, h)
+	p.r.SetLook(look)
 	return p.r.Steps(), nil
 }
 
@@ -207,7 +233,7 @@ func (p *Player) Render(step int, runes, fg, bg []byte) (cols, rows int, err err
 // Summary says what the replay showed, for the text alternative of the page.
 // It is meant for the last step.
 func (p *Player) Summary() string {
-	return replay.Summary(p.name, p.r.City())
+	return replay.Summary(p.name, p.r.Scene())
 }
 
 // recoverTo turns a panic into an error: a history the program cannot handle

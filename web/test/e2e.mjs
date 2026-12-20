@@ -442,6 +442,27 @@ await test('the panel of choices changes the picture and the address, and is not
   assert(await tab.eval('document.getElementById("options").children.length === 0'), 'no panel built in a frame');
 });
 
+await test('the panel changes the style, and the scenery with it', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=60&hud=header,ticker');
+  await ready(tab);
+  await tab.click('#options-button');
+  const styles = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options .styles input")].map(i => i.value))'));
+  assert(styles.join() === 'skyline,treemap,petri', `styles ${styles}`);
+  await tab.eval('document.querySelector("#options .styles input[value=petri]").click()');
+  await waitFor(async () => (await tab.eval('location.search')).includes('style=petri'), 'the address to say petri');
+  const labels = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options .switches label")].map(l => l.textContent))'));
+  assert(labels.includes('Life') && !labels.includes('Trees') && labels.includes('Ticker'), `labels ${labels}`);
+  assert(!(await tab.eval('document.getElementById("options").hidden')), 'the panel stays open');
+  // The panels are kept: only header and ticker are on.
+  const on = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options .switches label")].filter(l => l.querySelector("input").checked).map(l => l.textContent))'));
+  assert(on.includes('Header') && on.includes('Ticker') && !on.includes('Calendar') && on.includes('Life'), `on: ${on}`);
+  await tab.shot('panel-petri');
+  // Back to the default: the style leaves the address.
+  await tab.eval('document.querySelector("#options .styles input[value=skyline]").click()');
+  await waitFor(async () => !(await tab.eval('location.search')).includes('style='), 'the default style to leave the address');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+});
+
 await test('both colour schemes are readable', async (tab) => {
   for (const scheme of ['dark', 'light']) {
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });

@@ -83,7 +83,7 @@ func options(t testing.TB) (Options, *clock, *recorder) {
 	clk := newClock()
 	rec := &recorder{clk: clk}
 	return Options{
-		City: testCity(t), Frames: frames, FPS: fps, Mode: term.None,
+		Scene: testCity(t), Frames: frames, FPS: fps, Mode: term.None,
 		Out: rec, Size: fixedSize(120, 40), Now: clk.Now, Sleep: clk.Sleep,
 	}, clk, rec
 }
@@ -105,7 +105,7 @@ func TestPlayKeepsTheTime(t *testing.T) {
 	if err != nil || res != Finished {
 		t.Fatalf("result %v, error %v", res, err)
 	}
-	hold := o.City.HoldFrames()
+	hold := o.Scene.HoldFrames()
 	if want := time.Duration(frames+hold) * period; clk.t.Sub(start) != want {
 		t.Errorf("the replay took %v, want %v", clk.t.Sub(start), want)
 	}
@@ -136,12 +136,12 @@ func TestPlayEntersAndRestores(t *testing.T) {
 
 func TestLastPicturesHoldTheSummary(t *testing.T) {
 	o, _, rec := options(t)
-	o.City.SetHUD(skyline.AllHUD)
+	o.Scene.(*skyline.City).SetHUD(skyline.AllHUD)
 	if _, err := Play(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	pics := pictures(rec.String())
-	hold := o.City.HoldFrames()
+	hold := o.Scene.HoldFrames()
 	for i, p := range pics {
 		has := strings.Contains(p, "commits by")
 		switch {
@@ -171,7 +171,7 @@ func TestLateFramesAreSkippedButTheStateIsNot(t *testing.T) {
 	}
 	fastPics := pictures(fastRec.String())
 
-	hold := slow.City.HoldFrames()
+	hold := slow.Scene.HoldFrames()
 	if len(slowPics) >= len(fastPics) {
 		t.Fatalf("a slow terminal drew %d pictures, a fast one %d", len(slowPics), len(fastPics))
 	}
@@ -308,7 +308,7 @@ func TestKeys(t *testing.T) {
 	if err != nil || res != Finished {
 		t.Errorf("result %v, error %v", res, err)
 	}
-	if got := len(pictures(rec.String())); got != frames+o.City.HoldFrames() {
+	if got := len(pictures(rec.String())); got != frames+o.Scene.HoldFrames() {
 		t.Errorf("%d pictures: other keys changed the replay", got)
 	}
 
@@ -399,7 +399,7 @@ func TestColourModes(t *testing.T) {
 func TestBadOptions(t *testing.T) {
 	good, _, _ := options(t)
 	for name, mutate := range map[string]func(*Options){
-		"no city":   func(o *Options) { o.City = nil },
+		"no scene":  func(o *Options) { o.Scene = nil },
 		"no frames": func(o *Options) { o.Frames = 0 },
 		"no fps":    func(o *Options) { o.FPS = 0 },
 		"no output": func(o *Options) { o.Out = nil },

@@ -18,6 +18,12 @@ func Clean(s string) string {
 	return clean(s)
 }
 
+// Fit cuts a string to a width in columns, with an ellipsis when it is cut.
+func Fit(s string, width int) string { return fit(s, width) }
+
+// Group writes a number with commas between the thousands.
+func Group(n int) string { return group(n) }
+
 // clean is Clean.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {

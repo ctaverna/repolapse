@@ -12,7 +12,6 @@ import (
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/replay"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -23,14 +22,12 @@ const defaultSize = "120x40"
 func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	since := fs.String("since", "", "first commit date to replay (passed to git log)")
-	until := fs.String("until", "", "last commit date to replay (passed to git log)")
+	since, until := dateFlags(fs, "replay")
 	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
-	sceneryFlag := fs.String("scenery", "all", "what to draw besides the towers: all, none, or a list of trees, weather, traffic")
-	hudFlag := fs.String("hud", "board,calendar,details", "which panels to draw: all, none, or a list of board, calendar, details, summary")
+	styleFlag, sceneryFlag, hudFlag := lookFlags(fs)
 	frame := fs.Int("frame", 0, "the frame to show, from 1")
 	at := fs.String("at", "", "show the first frame at or after this `date` (YYYY-MM-DD)")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
@@ -56,18 +53,13 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
-	scenery, err := skyline.ParseScenery(*sceneryFlag)
-	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		return 2
-	}
-	hud, err := skyline.ParseHUD(*hudFlag)
+	look, err := replay.ParseLook(*styleFlag, *sceneryFlag, *hudFlag)
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
 	if *summary {
-		hud |= skyline.Summary
+		look = look.WithSummary()
 	}
 	mode, err := term.ParseMode(*color, os.Getenv, isTerminal(stdout))
 	if err != nil {
@@ -82,10 +74,8 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	defer func() { _ = src.Close() }()
 	hist := src.History
 	frames := replay.FrameCount(*duration, *fps)
-	city := replay.Build(hist, src.Meta.Name, frames, *fps)
-	city.SetScenery(scenery)
-	city.SetHUD(hud)
-	city.SetLayout(skyline.NewLayout(w, h))
+	city := look.Build(hist, src.Meta.Name, frames, *fps)
+	city.SetSize(w, h)
 
 	target := *frame
 	if *summary {

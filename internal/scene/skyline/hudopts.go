@@ -1,60 +1,36 @@
 package skyline
 
-import (
-	"fmt"
-	"strings"
-)
+import "github.com/ctaverna/repolapse/internal/scene"
 
-// HUD says which panels are drawn over the picture. The header and the ticker
-// are always there.
-type HUD uint8
+// HUD says which panels are drawn over the picture: the panels every style
+// has (see scene.Panels).
+type HUD = scene.Panels
 
+// The panels, as the city names them.
 const (
+	// Header: the name of the repository, then the date and the clock, the
+	// size of the city and the news, on a dark panel. Without it the towers
+	// have the rows.
+	Header = scene.Header
 	// Board: the billboard of the busiest authors.
-	Board HUD = 1 << iota
-	// Summary: the panel with the totals, shown while the last picture is
-	// held after the replay.
-	Summary
-	// Calendar: where the replay is in the year, as a matrix of days or, on a
-	// narrow screen, a bar of weeks.
-	Calendar
-	// Details: the panel under the name of the repository, with the date and
-	// the clock, the size of the city and the news. Without it the header is
-	// the first row alone, with no dark panel behind it.
-	Details
+	Board = scene.Board
+	// Calendar: where the replay is in the year.
+	Calendar = scene.Calendar
+	// Ticker: the last row, with the commit on show. Without it the street
+	// is one row lower.
+	Ticker = scene.Ticker
+	// Summary: the panel with the totals, while the last picture is held.
+	Summary = scene.Summary
 	// AllHUD is every panel.
-	AllHUD = Board | Summary | Calendar | Details
+	AllHUD = scene.AllPanels
 	// DefaultHUD is what is drawn when nothing is asked for.
-	DefaultHUD = Board | Calendar | Details
+	DefaultHUD = scene.DefaultPanels
 )
-
-// Has tells whether all of the panels in p are on.
-func (h HUD) Has(p HUD) bool { return h&p == p }
 
 // ParseHUD reads a list such as "board,summary", or "all", or "none".
-func ParseHUD(list string) (HUD, error) {
-	var h HUD
-	for _, name := range strings.Split(list, ",") {
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "all":
-			h |= AllHUD
-		case "none", "":
-		case "board":
-			h |= Board
-		case "summary":
-			h |= Summary
-		case "calendar":
-			h |= Calendar
-		case "details":
-			h |= Details
-		default:
-			return 0, fmt.Errorf("unknown panel %q: use all, none, board, calendar, details or summary", name)
-		}
-	}
-	return h, nil
-}
+func ParseHUD(list string) (HUD, error) { return scene.ParsePanels(list) }
 
-// SetHUD chooses which panels are drawn. Without the board the towers have
+// SetHUD chooses which panels are drawn. Without a panel the towers have
 // the rows it took.
 func (c *City) SetHUD(h HUD) {
 	c.hud = h

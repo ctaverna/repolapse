@@ -10,6 +10,7 @@ import (
 	"github.com/ctaverna/repolapse/internal/cell"
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/plan"
+	"github.com/ctaverna/repolapse/internal/scene"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
 )
 
@@ -33,7 +34,7 @@ func Build(h *history.History, name string, frames, fps int) *skyline.City {
 	return c
 }
 
-// Replay is a replay that can be asked for the picture of any step. A city
+// Replay is a replay that can be asked for the picture of any step. A scene
 // moves forward only, so going back builds a new one and moves it up to the
 // step asked for.
 type Replay struct {
@@ -42,47 +43,55 @@ type Replay struct {
 	frames int
 	fps    int
 	w, h2  int
-	scn    skyline.Scenery
-	hud    skyline.HUD
+	look   Look
 
-	city    *skyline.City
+	scene   scene.Scene
 	applied int
 }
 
-// New prepares a replay of frames frames at fps frames per second.
+// New prepares a replay of frames frames at fps frames per second, in the
+// default look.
 func New(h *history.History, name string, frames, fps int) *Replay {
-	r := &Replay{h: h, name: name, frames: max(1, frames), fps: max(1, fps), w: defaultW, h2: defaultH, scn: skyline.AllScenery, hud: skyline.DefaultHUD}
+	r := &Replay{h: h, name: name, frames: max(1, frames), fps: max(1, fps), w: defaultW, h2: defaultH, look: DefaultLook()}
 	r.reset()
 	return r
 }
 
 func (r *Replay) reset() {
-	r.city = Build(r.h, r.name, r.frames, r.fps)
-	r.city.SetLayout(skyline.NewLayout(r.w, r.h2))
-	r.city.SetScenery(r.scn)
-	r.city.SetHUD(r.hud)
+	r.scene = r.look.Build(r.h, r.name, r.frames, r.fps)
+	r.scene.SetSize(r.w, r.h2)
 	r.applied = 0
 }
 
-// SetOptions chooses what is drawn besides the towers and which panels there
-// are. The replay starts again from the first frame; Steps may change, since
-// the summary is held longer than the bare last picture.
-func (r *Replay) SetOptions(scn skyline.Scenery, hud skyline.HUD) {
-	r.scn, r.hud = scn, hud
+// SetLook chooses the style and what is drawn. The replay starts again from
+// the first frame; Steps may change, since the summary is held longer than
+// the bare last picture.
+func (r *Replay) SetLook(l Look) {
+	r.look = l
 	r.reset()
 }
+
+// Look is the look of the replay.
+func (r *Replay) Look() Look { return r.look }
 
 // Frames is the number of frames of the replay.
 func (r *Replay) Frames() int { return r.frames }
 
 // Steps is the number of pictures: the frames, then the frames in which the
 // last picture is held, with the summary on it.
-func (r *Replay) Steps() int { return r.frames + r.city.HoldFrames() }
+func (r *Replay) Steps() int { return r.frames + r.scene.HoldFrames() }
 
-// City is the city, at the step last asked for.
-func (r *Replay) City() *skyline.City { return r.city }
+// Scene is the scene, at the step last asked for.
+func (r *Replay) Scene() scene.Scene { return r.scene }
 
-// SetSize sets the size of the picture in cells. The city adjusts to it and
+// City is the city, at the step last asked for, or nil when the style is not
+// the skyline.
+func (r *Replay) City() *skyline.City {
+	c, _ := r.scene.(*skyline.City)
+	return c
+}
+
+// SetSize sets the size of the picture in cells. The scene adjusts to it and
 // the replay goes on from where it is.
 func (r *Replay) SetSize(w, h int) {
 	w, h = max(w, 1), max(h, 1)
@@ -90,12 +99,10 @@ func (r *Replay) SetSize(w, h int) {
 		return
 	}
 	r.w, r.h2 = w, h
-	r.city.SetLayout(skyline.NewLayout(w, h))
-	r.city.SetScenery(r.scn)
-	r.city.SetHUD(r.hud)
+	r.scene.SetSize(w, h)
 }
 
-// Grid moves the city to step (from 1 to Steps) and draws it. The city is
+// Grid moves the scene to step (from 1 to Steps) and draws it. The scene is
 // updated at every step on the way, drawn or not, so a jump gives the same
 // picture as playing every frame. A step outside the range is moved into it.
 func (r *Replay) Grid(step int) *cell.Grid {
@@ -104,8 +111,8 @@ func (r *Replay) Grid(step int) *cell.Grid {
 		r.reset()
 	}
 	for f := r.applied + 1; f <= step; f++ {
-		r.city.Update(f)
+		r.scene.Update(f)
 	}
 	r.applied = step
-	return r.city.Render(step)
+	return r.scene.Render(step)
 }

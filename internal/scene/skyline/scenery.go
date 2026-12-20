@@ -1,9 +1,6 @@
 package skyline
 
-import (
-	"fmt"
-	"strings"
-)
+import "github.com/ctaverna/repolapse/internal/scene"
 
 // Scenery says which of the extras of the picture are drawn. The towers, the
 // street and the sky are always there.
@@ -23,25 +20,13 @@ const (
 // Has tells whether all of the parts in s are on.
 func (s Scenery) Has(parts Scenery) bool { return s&parts == parts }
 
+// SceneryNames are the names of the extras, in the order of their bits.
+var SceneryNames = []string{"trees", "weather", "traffic"}
+
 // ParseScenery reads a list such as "trees,traffic", or "all", or "none".
 func ParseScenery(list string) (Scenery, error) {
-	var s Scenery
-	for _, name := range strings.Split(list, ",") {
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "all":
-			s |= AllScenery
-		case "none", "":
-		case "trees":
-			s |= Trees
-		case "weather":
-			s |= Weather
-		case "traffic":
-			s |= Traffic
-		default:
-			return 0, fmt.Errorf("unknown scenery %q: use all, none, trees, weather or traffic", name)
-		}
-	}
-	return s, nil
+	bits, err := scene.ParseList(list, "scenery", SceneryNames)
+	return Scenery(bits), err
 }
 
 // SetScenery chooses what is drawn besides the towers. Without trees the

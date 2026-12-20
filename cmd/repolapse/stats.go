@@ -17,8 +17,7 @@ import (
 func runStats(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse stats", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	since := fs.String("since", "", "first commit date to include (passed to git log)")
-	until := fs.String("until", "", "last commit date to include (passed to git log)")
+	since, until := dateFlags(fs, "include")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse stats [--since DATE] [--until DATE] REPO\n")
