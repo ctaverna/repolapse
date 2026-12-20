@@ -33,11 +33,11 @@ file in a public GitHub repository works.
 
 ## Choosing what to show
 
-The gear button opens a panel of small switches. On top, the style: skyline, treemap or petri;
-choosing another one keeps the panels and the place in the replay, and turns on all the scenery
-of the new style. Then the scenery of the style on show (for the city trees, weather and traffic),
-then the panels, the same for every style: header, authors, calendar, ticker and the summary at
-the end. A switch takes effect at once, the replay goes on from where it is,
+The gear button opens a panel of small switches, of the same size for every style. On top, the
+panels, the same for every style: header, authors, calendar, ticker and the summary at the end.
+Then the style: skyline, treemap or petri; choosing another one keeps the panels and the place in
+the replay, and turns on all the scenery of the new style. At the bottom, the scenery of the
+style on show (for the city trees, weather and traffic). A switch takes effect at once, the replay goes on from where it is,
 and the address changes to say what differs from the default, so the link can be shared. The
 panel is made from what the program says can be switched for the style. Inside a frame (`embed=1`) it is offered only with `options=1` (see below).
 
