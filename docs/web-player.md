@@ -29,6 +29,7 @@ file in a public GitHub repository works.
 | `loop=1` | start again at the end | off |
 | `embed=1` | only the picture and a play button (below) | off |
 | `font=N` | the font size, in pixels, to start from (8 to 40): a smaller font gives more cells and a sharper picture | 16 |
+| `controls=1` | with `embed=1`: the whole bar (play, start, position, time, full screen) instead of the play button only | off |
 | `options=1` | with `embed=1`: also the button of the panel of choices | off |
 
 ## Choosing what to show

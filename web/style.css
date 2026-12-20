@@ -175,14 +175,17 @@ input[type="range"]:focus-visible {
 }
 
 /* Embedded in another page: only the picture and a small control. */
-body.embed #controls { position: absolute; right: .5rem; bottom: .5rem; padding: 0; background: transparent; border: 0; }
-body.embed #controls > :not(#play) { display: none; }
-body.embed #options { display: none; }
+body.embed:not(.with-controls) #controls { position: absolute; right: .5rem; bottom: .5rem; padding: 0; background: transparent; border: 0; }
+body.embed:not(.with-controls) #controls > :not(#play) { display: none; }
+body.embed:not(.with-controls) #options { display: none; }
 /* options=1: the gear button beside play, and its panel above them. */
-body.embed.with-options #controls { gap: .5rem; }
-body.embed.with-options #controls > #options-button { display: inline-block; background: color-mix(in srgb, var(--panel) 85%, transparent); }
-body.embed.with-options #options:not([hidden]) { display: block; right: .5rem; bottom: calc(44px + 1rem); max-height: calc(100% - 44px - 1.5rem); }
-body.embed #play { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+body.embed:not(.with-controls).with-options #controls { gap: .5rem; }
+body.embed:not(.with-controls).with-options #controls > #options-button { display: inline-block; background: color-mix(in srgb, var(--panel) 85%, transparent); }
+body.embed:not(.with-controls).with-options #options:not([hidden]) { display: block; right: .5rem; bottom: calc(44px + 1rem); max-height: calc(100% - 44px - 1.5rem); }
+body.embed:not(.with-controls) #play { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+/* controls=1: the whole bar, without what only a page of its own needs (the file button, the name). */
+body.embed.with-controls #open-small, body.embed.with-controls #about { display: none; }
+body.embed.with-controls:not(.with-options) #options-button, body.embed.with-controls:not(.with-options) #options { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
