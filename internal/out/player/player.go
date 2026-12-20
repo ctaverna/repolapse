@@ -1,5 +1,5 @@
 // Package player plays a replay in the terminal: it keeps time, draws the
-// frames of a city on the alternate screen, skips drawing when late, holds the
+// frames of a scene on the alternate screen, skips drawing when late, holds the
 // last picture with its summary, and puts the terminal back whatever happens.
 package player
 
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/ctaverna/repolapse/internal/out/term"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/scene"
 )
 
 // Control sequences. Entering turns on the alternate screen, hides the
@@ -56,8 +56,9 @@ func (r Result) String() string {
 
 // Options is everything Play needs.
 type Options struct {
-	// City is a new city, with its plan and schedule. Play updates it.
-	City *skyline.City
+	// Scene is a new scene, such as a city with its plan and schedule. Play
+	// updates it.
+	Scene scene.Scene
 	// Frames is the number of frames of the replay, not counting the frames in
 	// which the last picture is held. FPS is how many are shown in a second.
 	Frames, FPS int
@@ -83,8 +84,8 @@ type Options struct {
 // when ctx is cancelled, or when a write fails. The terminal is put back in
 // every case, including a panic, which then goes on.
 func Play(ctx context.Context, o Options) (Result, error) {
-	if o.City == nil || o.Frames < 1 || o.FPS < 1 || o.Out == nil || o.Size == nil {
-		return Finished, errors.New("player: a city, frames, fps, an output and a size are needed")
+	if o.Scene == nil || o.Frames < 1 || o.FPS < 1 || o.Out == nil || o.Size == nil {
+		return Finished, errors.New("player: a scene, frames, fps, an output and a size are needed")
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -128,10 +129,10 @@ func (p *state) size() (int, int) {
 func (p *state) run(ctx context.Context) (Result, error) {
 	o := p.o
 	w, h := p.size()
-	o.City.SetLayout(skyline.NewLayout(w, h))
+	o.Scene.SetSize(w, h)
 
 	period := time.Second / time.Duration(o.FPS)
-	total := o.Frames + o.City.HoldFrames()
+	total := o.Frames + o.Scene.HoldFrames()
 	start := o.Now()
 
 	for f := 1; f <= total; f++ {
@@ -140,18 +141,18 @@ func (p *state) run(ctx context.Context) (Result, error) {
 		}
 		if nw, nh := p.size(); nw != w || nh != h {
 			w, h = nw, nh
-			o.City.SetLayout(skyline.NewLayout(w, h))
+			o.Scene.SetSize(w, h)
 			if _, err := io.WriteString(o.Out, clearSeq); err != nil {
 				return Finished, err
 			}
 		}
 
-		// The city moves at every frame, drawn or not.
-		o.City.Update(f)
+		// The scene moves at every frame, drawn or not.
+		o.Scene.Update(f)
 
 		late := o.Now().Sub(start) - time.Duration(f-1)*period
 		if late < lateLimit*period || f >= o.Frames {
-			if _, err := io.WriteString(o.Out, homeSeq+term.Encode(o.City.Render(f), o.Mode)); err != nil {
+			if _, err := io.WriteString(o.Out, homeSeq+term.Encode(o.Scene.Render(f), o.Mode)); err != nil {
 				return Finished, err
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctaverna/repolapse/internal/cell"
+	"github.com/ctaverna/repolapse/internal/history"
 )
 
 // The calendar shows where the replay is in the year. At full width it is a
@@ -179,29 +180,35 @@ func calLevel(n int, scale float64) int {
 // the date instead: it moves a share of the distance each frame, so the
 // calendar fills as a sweep and not by steps.
 func (c *City) updateCalendar() {
-	cm := c.Current()
-	if cm == nil || c.calData == nil {
+	stepCalendar(c.calData, &c.cal, &c.calFar, c.fps, c.Current())
+}
+
+// stepCalendar moves a calendar to the last commit applied, as described at
+// updateCalendar. far counts the frames in a row with a commit of another
+// year.
+func stepCalendar(d *calData, cal **calYear, far *int, fps int, cm *history.Commit) {
+	if cm == nil || d == nil {
 		return
 	}
 	now, ok := parseDay(cm.Date)
 	if !ok {
 		return
 	}
-	if c.cal == nil {
-		c.cal = c.calData.year(now, false)
+	if *cal == nil {
+		*cal = d.year(now, false)
 		return
 	}
-	y := c.cal
+	y := *cal
 	if now.Year() != y.year {
-		c.calFar++
-		if c.calFar >= max(3, c.fps/4) {
+		*far++
+		if *far >= max(3, fps/4) {
 			// A new year: the calendar is empty and the cursor sweeps from
 			// the 1st of January to the date.
-			c.cal, c.calFar = c.calData.year(now, true), 0
-			y = c.cal
+			*cal, *far = d.year(now, true), 0
+			y = *cal
 		}
 	} else {
-		c.calFar = 0
+		*far = 0
 		y.target = max(y.target, now.YearDay()-1)
 	}
 	if gap := float64(y.target) - y.pos; gap > 0 {
@@ -231,28 +238,33 @@ func (y *calYear) dayColor(i int, scale float64) cell.RGB {
 // drawCalendar draws the calendar under the header.
 func (c *City) drawCalendar(g *cell.Grid) {
 	l := c.layout
-	if l.Calendar == CalNone || c.cal == nil {
+	drawCal(g, c.calData, c.cal, l.Calendar, l.CalX, l.CalY, l.CalW)
+}
+
+// drawCal draws a calendar in a form at x, y; barW is the number of columns
+// of the bar of weeks.
+func drawCal(g *cell.Grid, d *calData, y *calYear, mode CalMode, x0, y0, barW int) {
+	if mode == CalNone || y == nil || d == nil {
 		return
 	}
-	y := c.cal
-	switch l.Calendar {
+	switch mode {
 	case CalMatrix:
-		glass(g, l.CalX, l.CalY, l.CalBW, calMatrixRows)
-		g.Text(l.CalX+2, l.CalY, fmt.Sprintf("%d", y.year), dimInk, nil)
+		glass(g, x0, y0, CalMatrixWidth, calMatrixRows)
+		g.Text(x0+2, y0, fmt.Sprintf("%d", y.year), dimInk, nil)
 		for col := 0; col < y.cols; col++ {
 			for r := 0; r < 4; r++ {
-				top := y.dayColor(col*7+2*r, c.calData.dayScale)
+				top := y.dayColor(col*7+2*r, d.dayScale)
 				bottom := calOff
 				if 2*r+1 < 7 {
-					bottom = y.dayColor(col*7+2*r+1, c.calData.dayScale)
+					bottom = y.dayColor(col*7+2*r+1, d.dayScale)
 				}
-				g.Put(l.CalX+2+col, l.CalY+1+r, '▀', top, &bottom)
+				g.Put(x0+2+col, y0+1+r, '▀', top, &bottom)
 			}
 		}
 	case CalBar:
-		n := l.CalW
-		glass(g, l.CalX, l.CalY, l.CalBW, 1)
-		g.Text(l.CalX+2, l.CalY, fmt.Sprintf("%d", y.year), dimInk, nil)
+		n := barW
+		glass(g, x0, y0, CalBarWidth(n), 1)
+		g.Text(x0+2, y0, fmt.Sprintf("%d", y.year), dimInk, nil)
 		todayCol := y.today / 7
 		for j := 0; j < n; j++ {
 			from, to := j*y.cols/n, (j+1)*y.cols/n
@@ -273,13 +285,53 @@ func (c *City) drawCalendar(g *cell.Grid) {
 			case from <= todayCol && todayCol < to:
 				col = calToday
 			default:
-				if lvl := calLevel(sum, c.calData.weekScale*float64(to-from)); lvl > 0 {
+				if lvl := calLevel(sum, d.weekScale*float64(to-from)); lvl > 0 {
 					col = calGreens[lvl-1]
 				} else {
 					col = calPassed
 				}
 			}
-			g.Put(l.CalX+7+j, l.CalY, '█', col, nil)
+			g.Put(x0+7+j, y0, '█', col, nil)
 		}
 	}
+}
+
+// The sizes of the calendar's panel: the matrix takes CalMatrixRows rows and
+// CalMatrixWidth columns; a bar of n weeks takes one row and CalBarWidth(n)
+// columns; CalMinBar is the narrowest bar worth drawing.
+const (
+	CalMatrixRows  = calMatrixRows
+	CalMatrixWidth = calCols + 4
+	CalMinBar      = calMinBar
+)
+
+// CalBarWidth is the width of the panel of a bar of n weeks.
+func CalBarWidth(n int) int { return n + 9 }
+
+// CalendarPanel is the calendar panel on its own, for the scenes other than the
+// city: the same matrix or bar, with the same rules.
+type CalendarPanel struct {
+	data *calData
+	y    *calYear
+	far  int
+	fps  int
+}
+
+// NewCalendarPanel makes the calendar of a history.
+func NewCalendarPanel(commits []history.Commit, fps int) *CalendarPanel {
+	dates := make([]string, len(commits))
+	for i := range commits {
+		dates[i] = commits[i].Date
+	}
+	return &CalendarPanel{data: newCalData(dates), fps: max(1, fps)}
+}
+
+// Update moves the calendar to the last commit applied. It is called once a
+// frame.
+func (k *CalendarPanel) Update(cm *history.Commit) { stepCalendar(k.data, &k.y, &k.far, k.fps, cm) }
+
+// Draw draws the calendar in a form at x, y; barW is the number of weeks of
+// a bar.
+func (k *CalendarPanel) Draw(g *cell.Grid, mode CalMode, x, y, barW int) {
+	drawCal(g, k.data, k.y, mode, x, y, barW)
 }

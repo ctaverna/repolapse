@@ -351,35 +351,29 @@ func TestPiecesOfWeatherKeepTheBackgroundOfWhatTheyFallOn(t *testing.T) {
 	}
 }
 
-func TestHeaderWithoutDetailsIsTheFirstRowAlone(t *testing.T) {
-	if got, _ := ParseHUD("details"); got != Details {
-		t.Fatalf("details parses as %v", got)
+func TestWithoutHeaderAndTicker(t *testing.T) {
+	if got, _ := ParseHUD("header,ticker"); got != Header|Ticker {
+		t.Fatalf("header,ticker parses as %v", got)
+	}
+	if _, err := ParseHUD("details"); err == nil {
+		t.Fatalf("details is still a panel")
 	}
 	c := yearCity("2005-07-19")
 	c.SetLayout(NewLayout(120, 40))
 	c.Update(1)
 	c.SetHUD(DefaultHUD &^ Board &^ Calendar) // they would decide the top by themselves
 	full := c.Layout()
-	withPanel := c.Render(5)
-	c.SetHUD(DefaultHUD &^ Board &^ Calendar &^ Details)
+	c.SetHUD(DefaultHUD &^ Board &^ Calendar &^ Header &^ Ticker)
 	l := c.Layout()
-	if l.Header != 1 || full.Header != headerRows || l.Top >= full.Top {
+	if l.Header != 0 || full.Header != headerRows || l.Top >= full.Top {
 		t.Fatalf("header %d against %d, top %d against %d", l.Header, full.Header, l.Top, full.Top)
 	}
-	g := c.Render(5)
-	lines := g.Lines()
-	if !strings.Contains(lines[0], "repolapse") || !strings.Contains(lines[0], "commit") {
-		t.Errorf("no name on the first row: %q", lines[0])
+	if l.Ticker != -1 || l.Ground != full.Ground+1 {
+		t.Fatalf("ticker row %d, ground %d against %d", l.Ticker, l.Ground, full.Ground)
 	}
-	if strings.Contains(strings.Join(lines[1:3], "\n"), "2005-07-19") {
-		t.Errorf("the date is still there")
-	}
-	// No dark panel behind the name: the background is the sky's.
-	if g.At(3, 0).BG != g.At(3, l.Header+1).BG && g.At(3, 0).BG == withPanel.At(3, 0).BG {
-		t.Errorf("the first row still has the panel behind it")
-	}
-	if g.At(3, 0).BG == panel {
-		t.Errorf("the first row is on the panel colour")
+	lines := c.Render(5).Lines()
+	if strings.Contains(lines[0], "repolapse") || strings.Contains(strings.Join(lines, "\n"), "2005-07-19") {
+		t.Errorf("the header is still drawn")
 	}
 }
 

@@ -22,9 +22,9 @@ file in a public GitHub repository works.
 | `src` | the file to load | none: the page asks for one |
 | `duration` | length of the replay, in seconds (0.1 to 600) | 60 |
 | `fps` | frames per second (1 to 60) | 24 |
-| `scenery` | what is drawn besides the towers: `all`, `none`, or a list of `trees`, `weather`, `traffic` | all |
-| `hud` | which panels: `all`, `none`, or a list of `board`, `calendar`, `details`, `summary` | board,calendar,details |
-| `style` | the way to show the history (only `skyline` for now) | skyline |
+| `scenery` | what is drawn besides the data: `all`, `none`, or a list of the style's own, as `--scenery` takes it (see the README) | all |
+| `hud` | which panels, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` | header,board,calendar,ticker |
+| `style` | the way to show the history: `skyline`, `treemap` or `petri` | skyline |
 | `t` | start at this many seconds | 0 |
 | `loop=1` | start again at the end | off |
 | `embed=1` | only the picture and a play button (below) | off |
@@ -33,11 +33,13 @@ file in a public GitHub repository works.
 
 ## Choosing what to show
 
-The gear button opens a panel of switches: trees, weather and traffic, and the details, the authors
-board, the calendar and the summary at the end. A switch takes effect at once, the replay goes on from where it
-is, and the address changes to say what differs from the default, so the link can be shared. The
-panel is made from what the program says can be switched for the style, so another style will have
-its own switches. Inside a frame (`embed=1`) it is offered only with `options=1` (see below).
+The gear button opens a panel of small switches. On top, the style: skyline, treemap or petri;
+choosing another one keeps the panels and the place in the replay, and turns on all the scenery
+of the new style. Then the scenery of the style on show (for the city trees, weather and traffic),
+then the panels, the same for every style: header, authors, calendar, ticker and the summary at
+the end. A switch takes effect at once, the replay goes on from where it is,
+and the address changes to say what differs from the default, so the link can be shared. The
+panel is made from what the program says can be switched for the style. Inside a frame (`embed=1`) it is offered only with `options=1` (see below).
 
 Keys: space plays and pauses, left and right move one second, `Home` goes to the start, `f` is
 full screen. A click or a tap on the picture plays and pauses. When the system asks for reduced

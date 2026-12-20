@@ -386,21 +386,30 @@ document.addEventListener('keydown', (e) => {
 
 const choices = {}; // group -> Set of the ids that are on
 let switches = [];
+let styleOnShow = '';
 
-function buildOptions(style) {
+// The panel starts with the style; its other switches are the ones of the
+// style on show, so choosing a style builds the rest of the panel again.
+function buildOptions(style, keepOpen = false) {
+  const wasOpen = keepOpen && !els.options.hidden;
   closeOptions();
   els.options.replaceChildren();
   els.optionsButton.disabled = true;
+  styleOnShow = style;
   if (params.embed && !params.options) return;
   const list = repolapse.switches(style);
   if (!Array.isArray(list)) return;
   switches = list;
+  for (const group of Object.keys(choices)) delete choices[group];
+
+  // The order stays the same for every style: the panels, which all the
+  // styles share, then the style, then its own scenery at the bottom.
   const titles = { scenery: 'Scenery', hud: 'Panels' };
-  for (const group of [...new Set(switches.map((s) => s.group))]) {
+  const section = (group) => {
     choices[group] = enabledIn(switches, group, params[group]);
-    const heading = document.createElement('h2');
-    heading.textContent = titles[group] || group;
-    els.options.append(heading);
+    els.options.append(heading(titles[group] || group));
+    const grid = document.createElement('div');
+    grid.className = `switches ${group}`;
     for (const sw of switches.filter((s) => s.group === group)) {
       const label = document.createElement('label');
       const box = document.createElement('input');
@@ -414,14 +423,65 @@ function buildOptions(style) {
       const text = document.createElement('span');
       text.textContent = sw.label;
       label.append(box, text);
-      els.options.append(label);
+      grid.append(label);
     }
+    els.options.append(grid);
+  };
+  const groups = [...new Set(switches.map((s) => s.group))];
+  if (groups.includes('hud')) section('hud');
+
+  const styles = typeof repolapse.styles === 'function' ? repolapse.styles() : [];
+  if (Array.isArray(styles) && styles.length > 1) {
+    els.options.append(heading('Style'));
+    const row = document.createElement('div');
+    row.className = 'styles';
+    row.setAttribute('role', 'radiogroup');
+    row.setAttribute('aria-label', 'Style');
+    for (const name of styles) {
+      const label = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'style';
+      radio.value = name;
+      radio.checked = name === style;
+      radio.addEventListener('change', () => {
+        if (radio.checked) changeStyle(name, styles[0]);
+      });
+      const text = document.createElement('span');
+      text.textContent = name;
+      label.append(radio, text);
+      row.append(label);
+    }
+    els.options.append(row);
+  }
+
+  for (const group of groups) {
+    if (group !== 'hud') section(group);
   }
   els.optionsButton.disabled = false;
+  if (wasOpen) {
+    els.options.hidden = false;
+    els.optionsButton.setAttribute('aria-expanded', 'true');
+    els.options.querySelector('input[name="style"]:checked')?.focus();
+  }
+}
+
+function heading(text) {
+  const h = document.createElement('h2');
+  h.textContent = text;
+  return h;
+}
+
+// Another style: its own scenery, all on, and the same panels.
+function changeStyle(style, defaultStyle) {
+  params.style = style === defaultStyle ? '' : style;
+  params.scenery = '';
+  buildOptions(style, true);
+  applyOptions();
 }
 
 function applyOptions() {
-  const lists = {};
+  const lists = { style: styleOnShow };
   for (const group of Object.keys(choices)) lists[group] = listOf(switches, group, choices[group]);
   const result = repolapse.configure(lists);
   if (result.error) {
@@ -435,6 +495,8 @@ function applyOptions() {
   render(step);
   // The address says what differs from the default, and nothing else.
   const url = new URL(location.href);
+  if (params.style) url.searchParams.set('style', params.style);
+  else url.searchParams.delete('style');
   for (const group of Object.keys(choices)) {
     const text = addressOf(switches, group, choices[group]);
     params[group] = text;
@@ -445,6 +507,7 @@ function applyOptions() {
   if (params.embed && window.parent !== window) {
     const message = { type: 'repolapse-options' };
     for (const group of Object.keys(choices)) message[group] = params[group];
+    message.style = params.style;
     window.parent.postMessage(message, '*');
   }
   updateControls();

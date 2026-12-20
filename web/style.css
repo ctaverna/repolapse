@@ -139,10 +139,23 @@ input[type="range"]:focus-visible {
 }
 
 #options[hidden] { display: none; }
-#options h2 { margin: .5rem 0 .25rem; font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-#options label { display: flex; align-items: center; gap: .6rem; min-height: 44px; cursor: pointer; }
-#options input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
-#options input[type="checkbox"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#options h2 { margin: .45rem 0 .15rem; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#options h2:first-child { margin-top: .1rem; }
+/* Small controls: the panel holds the style, its scenery and the panels. */
+/* The panel keeps its size whatever the style: a fixed width, and room for
+   the longest scenery (two rows of two). */
+#options { width: 20rem; }
+#options .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
+#options .switches.scenery { min-height: calc(2 * 28px); align-content: start; }
+#options .styles { display: flex; flex-wrap: wrap; gap: .25rem; }
+#options label { display: flex; align-items: center; gap: .4rem; min-height: 28px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+#options input[type="checkbox"], #options input[type="radio"] { width: .95rem; height: .95rem; margin: 0; accent-color: var(--accent); }
+#options input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The styles are a row of small buttons: the radio is hidden, the label is the button. */
+#options .styles label { padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; }
+#options .styles input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#options .styles label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+#options .styles label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 #options-button[aria-expanded="true"] { border-color: var(--accent); }
 
 .visually-hidden {

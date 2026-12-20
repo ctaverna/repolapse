@@ -42,7 +42,7 @@ const (
 func (c *City) SetLayout(l Layout) {
 	c.rawLayout = l
 	l = l.with(layoutOpts{avenue: c.scenes.Has(Trees), board: c.hud.Has(Board), calendar: c.hud.Has(Calendar),
-		traffic: c.scenes.Has(Traffic), details: c.hud.Has(Details)})
+		traffic: c.scenes.Has(Traffic), header: c.hud.Has(Header), ticker: c.hud.Has(Ticker)})
 	if l.W != c.layout.W || l.H != c.layout.H {
 		c.slotSet = false
 	}

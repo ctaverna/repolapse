@@ -1,12 +1,14 @@
 package skyline
 
+import "github.com/ctaverna/repolapse/internal/scene"
+
 // Layout is the geometry of the screen, in character cells. It decides how
 // many floors the tallest building may have, which is what the camera needs
 // to know.
 type Layout struct {
 	W, H int
 
-	// Ticker is the row of the commit ticker (the last row).
+	// Ticker is the row of the commit ticker (the last row), -1 without it.
 	Ticker int
 	// LabelRows is the number of rows under the street for building names.
 	LabelRows int
@@ -40,8 +42,8 @@ type Layout struct {
 	Legacy bool
 	// BoardN is the number of authors on the billboard, BoardW its width.
 	BoardN, BoardW int
-	// Header is the number of rows of the header: 3 with the details of the
-	// commit on show and the news, 1 with the name of the repository alone.
+	// Header is the number of rows of the header: 3 (the name, the date and
+	// the news), or 0 without it.
 	Header int
 	// TopArea is the last row of the header.
 	TopArea int
@@ -65,14 +67,15 @@ type layoutOpts struct {
 	board    bool // the billboard of authors
 	calendar bool // the calendar of the year
 	traffic  bool // vehicles: the street has a lane for each way, and not a thin pavement
-	details  bool // the panel of details in the header
+	header   bool // the header: the name, the date, the size and the news
+	ticker   bool // the last row, with the commit on show
 }
 
 // NewLayout computes the geometry of a w by h screen, with an avenue of trees
 // between the towers and the street when the screen is tall enough, and the
 // billboard of authors.
 func NewLayout(w, h int) Layout {
-	return newLayout(w, h, layoutOpts{avenue: true, board: true, calendar: true, traffic: true, details: true})
+	return newLayout(w, h, layoutOpts{avenue: true, board: true, calendar: true, traffic: true, header: true, ticker: true})
 }
 
 // Lane is the row where vehicles driving the given way (+1 right, -1 left)
@@ -92,13 +95,19 @@ func (l Layout) with(o layoutOpts) Layout {
 
 func newLayout(w, h int, o layoutOpts) Layout {
 	l := Layout{W: w, H: h, Legacy: o.legacy}
+	// The plain output always has the ticker and the header, so that its
+	// numbers do not change.
+	tickerRows := 1
 	l.Ticker = h - 1
+	if !o.ticker && !o.legacy {
+		tickerRows, l.Ticker = 0, -1
+	}
 	l.LabelRows = 2
 	l.Street = 1
 	if o.traffic && !o.legacy && h >= 24 {
 		l.Street = 2
 	}
-	l.Ground = h - 1 - l.LabelRows - l.Street
+	l.Ground = h - tickerRows - l.LabelRows - l.Street
 	if o.avenue && !o.legacy {
 		switch {
 		case h >= 30:
@@ -109,7 +118,12 @@ func newLayout(w, h int, o layoutOpts) Layout {
 	}
 	l.Base = l.Ground - 1 - l.Avenue
 	if o.board {
-		l.BoardN = max(3, min(10, h-20))
+		// The plain output keeps its old billboard, so that its numbers of
+		// floors do not change.
+		l.BoardN = scene.BoardSize(h)
+		if o.legacy {
+			l.BoardN = max(3, min(10, h-20))
+		}
 	}
 	l.BoardW = min(34, max(24, w/4))
 	if o.legacy {
@@ -121,8 +135,8 @@ func newLayout(w, h int, o layoutOpts) Layout {
 		l.TopArea = 1 + header + 1
 	}
 	l.Header = headerRows
-	if !o.details && !o.legacy {
-		l.Header = 1
+	if !o.header && !o.legacy {
+		l.Header = 0
 	}
 	if !o.legacy {
 		l.TopArea = l.Header - 1
@@ -161,7 +175,7 @@ func (l *Layout) placeCalendar(w, h int, o layoutOpts) {
 	if boardW > 0 {
 		under = w - boardW - 5
 	}
-	matrixBW, barBW := calCols+4, func(n int) int { return n + 9 }
+	matrixBW, barBW := CalMatrixWidth, CalBarWidth
 	right := w - headerMin - 4 // the width of a panel at the top right
 	set := func(mode CalMode, rows, bar int, isRight bool) {
 		l.Calendar, l.CalRows, l.CalW, l.CalRight = mode, rows, bar, isRight

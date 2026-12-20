@@ -91,16 +91,31 @@ func main() {
 			}
 			return out
 		}),
-		// configure({scenery, hud}) -> {steps} or {error}
+		// configure({style, scenery, hud}) -> {steps, style} or {error}; a
+		// missing style keeps the one on show.
 		"configure": fn(func(a []js.Value) any {
 			if player == nil || len(a) < 1 || a[0].Type() != js.TypeObject {
 				return errMsg("no history is loaded")
 			}
-			steps, err := player.Configure(a[0].Get("scenery").String(), a[0].Get("hud").String())
+			str := func(k string) string {
+				if v := a[0].Get(k); v.Type() == js.TypeString {
+					return v.String()
+				}
+				return ""
+			}
+			steps, err := player.Configure(str("style"), str("scenery"), str("hud"))
 			if err != nil {
 				return fail(err)
 			}
-			return map[string]any{"steps": steps}
+			return map[string]any{"steps": steps, "style": player.Style()}
+		}),
+		// styles() -> [name]: the styles the page may offer, the default first.
+		"styles": fn(func([]js.Value) any {
+			out := js.Global().Get("Array").New()
+			for _, s := range webapi.Styles() {
+				out.Call("push", s)
+			}
+			return out
 		}),
 		// setSize(cols, rows) -> {} or {error}
 		"setSize": fn(func(a []js.Value) any {

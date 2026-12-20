@@ -112,8 +112,19 @@ repolapse [options] REPO
 | `--duration SECONDS` | 60 | length of the replay |
 | `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
-| `--scenery LIST` | `all` | what is drawn besides the towers: `all`, `none`, or a list of `trees`, `weather`, `traffic` |
-| `--hud LIST` | `board,calendar,details` | which panels are drawn: `all`, `none`, or a list of `board`, `calendar`, `details`, `summary` |
+| `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [Other views](#other-views)) |
+| `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
+| `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
+
+The panels are the header on top (name, date, counts), the billboard of the busiest authors, the
+calendar of the year, the ticker on the last row (the commit on show) and the summary while the
+last picture is held. The scenery is what each style draws to look alive, and can be left out:
+
+| Style | `--scenery` names |
+|---|---|
+| `skyline` | `trees` (the avenue), `weather` (rain, leaves, snow, clouds), `traffic` (the cars) |
+| `treemap` | `gaps` (the space between tiles; only while tiles are 3 pixels or more, so early on and in small histories), `flash` (a tile lights up when its file changes), `fade` (an untouched tile turns grey with time) |
+| `petri` | `motion` (the forces and the current), `life` (wobbling edges, specks around busy colonies, the breathing rim), `flash`, `fade` |
 | `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
 | `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
 | `--version` | | print the version |
@@ -205,6 +216,41 @@ colour on the billboard.
 
 [`docs/algorithms.md`](docs/algorithms.md) explains how all of this is computed.
 
+## Other views
+
+`--style treemap` and `--style petri` show the same history as a map. The groups of files are the
+same as the city's buildings; each is a territory, with its name and its number of files written
+on it, and each file is a tile in the colour of the author who touched it last. A tile flashes when
+its file is added or changed, turns dark red for a moment when it is deleted, and turns grey as
+time passes without anyone touching it (mostly grey after a year), so what is still worked on
+stands out.
+
+- **Treemap.** Each territory is a rectangle of tiles, laid out in a fixed order so that none jumps
+  to the other side of the map. The map starts small in the middle and grows; when it would no
+  longer fit, the tiles get smaller (4×4 pixels, then 3×3, 2×2, 2×1, 1×1, then a pixel for several
+  files) and the map shrinks and grows again. The label bar of a busy territory takes the colour
+  of its busiest recent author.
+- **Petri.** Each territory is a colony of bacteria in a round dish. It grows from a fixed seed
+  into an irregular patch: a new file takes the free place next to its colony nearest the seed,
+  bent by a noise, so the patch grows in lobes. Two colonies never touch. Colonies whose files
+  change in the same commits pull each other and drift together, so the parts of the code that
+  are tied end up side by side; the others push each other away, so when work moves on,
+  colonies part again. Busy colonies gather around the centre of the work; quiet ones are
+  pushed out to the edges. A slow current turns the dish and eddies wander over it, so it never
+  settles. Colonies glide, and the view pulls back smoothly as they spread. A busy colony has a
+  bright rim that breathes, wobbling edges, and specks of its colour around it. A small colony
+  has its label beside it.
+
+All the styles have the same panels (see `--hud` above).
+
+How busy a territory is (its vitality) counts the changes to its files, halved every 30 days of
+history.
+
+```bash
+repolapse --style treemap go
+repolapse --style petri --hud header,ticker --scenery motion,ripple go.json.gz
+```
+
 ## Good to know
 
 - **It never reads file contents**, only commits and trees (`git log`, `git diff-tree`,
@@ -238,6 +284,16 @@ AUTHOR <name>\t<commits>
 Each frame has one `BUILDING` line per standing building and up to ten `AUTHOR` lines. After the
 last frame come `SUMMARY`, every author, and `TOTAL files=... commits=...`. The geometry is fixed
 at 120×40, which decides how many floors fit.
+
+With `--style treemap` or `--style petri`, `SCALE` and `BUILDING` are replaced by:
+
+```
+TILE <scale>
+TERRITORY <name>\t<files>\t<vitality>
+```
+
+`<scale>` is the size of a tile in pixels (`4x4`, `2x1`), or `1/N` when a pixel stands for N files;
+in a petri dish it is the pixels a file takes a side, such as `1.38`. `<vitality>` goes from 0 to 100.
 
 ## Where it comes from
 

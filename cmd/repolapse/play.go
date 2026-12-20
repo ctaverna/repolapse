@@ -12,7 +12,6 @@ import (
 	"github.com/ctaverna/repolapse/internal/out/player"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/replay"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
@@ -23,7 +22,7 @@ const exitInterrupted = 130
 const fallbackW, fallbackH = 120, 40
 
 // runPlay plays the replay in the terminal.
-func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, scenery skyline.Scenery, hud skyline.HUD, out *os.File, stderr io.Writer) int {
+func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, look replay.Look, out *os.File, stderr io.Writer) int {
 	mode, err := tcolor.ParseMode(colorFlag, os.Getenv, true)
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
@@ -45,9 +44,7 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	hist, name := src.History, src.Meta.Name
 
 	frames := replay.FrameCount(duration, fps)
-	city := replay.Build(hist, name, frames, fps)
-	city.SetScenery(scenery)
-	city.SetHUD(hud)
+	scn := look.Build(hist, name, frames, fps)
 
 	in := os.Stdin
 	interactive := term.IsTerminal(int(in.Fd()))
@@ -60,7 +57,7 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	defer stop()
 
 	res, err := player.Play(ctx, player.Options{
-		City: city, Frames: frames, FPS: fps, Mode: mode, Out: out, Keys: keys,
+		Scene: scn, Frames: frames, FPS: fps, Mode: mode, Out: out, Keys: keys,
 		Size: func() (int, int) { return terminalSize(out) },
 		Prepare: func() (func(), error) {
 			undoVT, err := enableVT(out)
@@ -94,7 +91,7 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	case player.Interrupted:
 		return exitInterrupted
 	case player.Finished:
-		printf(out, "%s\n", replay.Summary(name, city))
+		printf(out, "%s\n", replay.Summary(name, scn))
 	}
 	return 0
 }

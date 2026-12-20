@@ -51,6 +51,13 @@ func authorColors(commits []history.Commit) map[string]cell.RGB {
 	return colors
 }
 
+// AuthorColors is the colour of each author of a history, as the city gives
+// them, for the other scenes to use the same ones.
+func AuthorColors(commits []history.Commit) map[string]cell.RGB { return authorColors(commits) }
+
+// UnknownAuthor is the colour of an author not in the history.
+func UnknownAuthor() cell.RGB { return unknownAuthor }
+
 // Color is the colour of an author.
 func (c *City) Color(author string) cell.RGB {
 	if col, ok := c.colors[author]; ok {

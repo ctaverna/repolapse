@@ -63,6 +63,17 @@ func (c *City) HoldFrames() int {
 // the summary.
 func (c *City) SetName(name string) { c.name = name }
 
+// SetSize tells the city the size of the screen in cells.
+func (c *City) SetSize(w, h int) { c.SetLayout(NewLayout(w, h)) }
+
+// Summary is the line that says what the replay showed, for a history called
+// name: it is printed when the terminal replay ends, and read out by the web
+// player.
+func (c *City) Summary(name string) string {
+	return Clean(name) + ": " + group(c.Total()) + " commits, " + group(len(c.Authors(0))) +
+		" authors, " + group(c.FileCount()) + " files in " + fmt.Sprint(len(c.Standing())) + " buildings."
+}
+
 // drawHUD draws everything that is text: the header, the names under the
 // towers, the billboard, the ticker and, after the replay, the summary.
 func (c *City) drawHUD(g *cell.Grid, frame int) {
@@ -240,6 +251,9 @@ func glass(g *cell.Grid, x0, y0, w, h int) {
 // count; the date, the clock and the size of the city; and the news. It never
 // says anything about the camera: the zoom is to be seen, not read.
 func (c *City) drawHeader(g *cell.Grid, frame int) {
+	if c.layout.Header == 0 && !c.layout.Legacy {
+		return
+	}
 	pw := max(20, min(g.W-c.rightWidth(g)-3, 76))
 	if c.layout.Header > 1 {
 		glass(g, 0, 0, pw, c.layout.Header)
@@ -362,30 +376,37 @@ func (c *City) boardWidth(g *cell.Grid) int {
 // drawBoard lists the busiest authors, and the author of the commit on show
 // even when not among them.
 func (c *City) drawBoard(g *cell.Grid) {
-	l := c.layout
-	n := l.BoardN
 	bw := c.boardWidth(g)
 	if bw == 0 {
 		return
 	}
-	x0 := g.W - bw - 1
-	g.Fill(x0, 0, bw, n+2, boardPanel)
-	g.Text(x0, 0, "┌"+strings.Repeat("─", bw-2)+"┐", boardEdge, nil)
-	g.Text(x0+2, 0, " TOP BUILDERS ", accent, nil)
-	for r := 1; r <= n; r++ {
-		g.Put(x0, r, '│', boardEdge, nil)
-		g.Put(x0+bw-1, r, '│', boardEdge, nil)
-	}
-	g.Text(x0, n+1, "└"+strings.Repeat("─", bw-2)+"┘", boardEdge, nil)
-
 	cur := ""
 	if f := c.Featured(); f != nil {
 		cur = f.Author
 	}
+	DrawBoard(g, g.W-bw-1, 0, c.layout.BoardN, bw, "TOP BUILDERS", c.Authors(c.layout.BoardN), c.Color, cur, c.counts[cur])
+}
+
+// DrawBoard draws a billboard of authors at x0, y0: bw columns, n rows of
+// authors in a frame with a title. The author cur, if any, is marked; when
+// cur is not among them, a row under the frame names them with their count.
+func DrawBoard(g *cell.Grid, x0, y0, n, bw int, title string, authors []Author, color func(string) cell.RGB, cur string, curCommits int) {
+	g.Fill(x0, y0, bw, n+2, boardPanel)
+	g.Text(x0, y0, "┌"+strings.Repeat("─", bw-2)+"┐", boardEdge, nil)
+	g.Text(x0+2, y0, " "+title+" ", accent, nil)
+	for r := 1; r <= n; r++ {
+		g.Put(x0, y0+r, '│', boardEdge, nil)
+		g.Put(x0+bw-1, y0+r, '│', boardEdge, nil)
+	}
+	g.Text(x0, y0+n+1, "└"+strings.Repeat("─", bw-2)+"┘", boardEdge, nil)
+
 	shown := false
-	for i, a := range c.Authors(n) {
-		y := 1 + i
-		col := c.Color(a.Name)
+	for i, a := range authors {
+		if i >= n {
+			break
+		}
+		y := y0 + 1 + i
+		col := color(a.Name)
 		num := group(a.Commits)
 		nameW := bw - 7 - len(num)
 		if a.Name == cur {
@@ -402,9 +423,9 @@ func (c *City) drawBoard(g *cell.Grid) {
 		}
 	}
 	if cur != "" && !shown {
-		g.Fill(x0, n+2, bw, 1, boardPanel)
-		s := fmt.Sprintf("▶ %s (%s)", clean(cur), group(c.counts[cur]))
-		g.Text(x0+1, n+2, fit(s, bw-2), c.Color(cur), nil)
+		g.Fill(x0, y0+n+2, bw, 1, boardPanel)
+		s := fmt.Sprintf("▶ %s (%s)", clean(cur), group(curCommits))
+		g.Text(x0+1, y0+n+2, fit(s, bw-2), color(cur), nil)
 	}
 }
 
@@ -413,6 +434,9 @@ func (c *City) drawBoard(g *cell.Grid) {
 // drawTicker writes the commit on show on the last row.
 func (c *City) drawTicker(g *cell.Grid) {
 	y := c.layout.Ticker
+	if y < 0 {
+		return
+	}
 	g.Fill(0, y, g.W, 1, tickerBG)
 	cur := c.Featured()
 	if cur == nil {

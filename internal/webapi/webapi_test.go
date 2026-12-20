@@ -204,8 +204,8 @@ func TestSceneryAndPanelsFromTheOptions(t *testing.T) {
 		return string(runes)
 	}
 	def := plain(Options{Duration: 10})
-	if def != plain(Options{Duration: 10, Scenery: "all", HUD: "board,calendar,details"}) {
-		t.Errorf("the defaults are not 'all' and 'board,calendar,details'")
+	if def != plain(Options{Duration: 10, Scenery: "all", HUD: "header,board,calendar,ticker"}) {
+		t.Errorf("the defaults are not 'all' and 'header,board,calendar,ticker'")
 	}
 	if def == plain(Options{Duration: 10, Scenery: "none"}) {
 		t.Errorf("scenery=none changed nothing")
@@ -261,9 +261,9 @@ func TestSwitchesNameEveryThingTheOptionsTake(t *testing.T) {
 		}
 		var steps int
 		if group == "scenery" {
-			steps, err = p.Configure(id, "none")
+			steps, err = p.Configure("", id, "none")
 		} else {
-			steps, err = p.Configure("none", id)
+			steps, err = p.Configure("", "none", id)
 		}
 		if err != nil || steps < 1 {
 			t.Errorf("%s: %d steps, %v", id, steps, err)
@@ -285,14 +285,90 @@ func TestConfigureKeepsThePlayerGoingAndChangesTheHold(t *testing.T) {
 	if _, _, err := p.Render(50, runes, fg, bg); err != nil {
 		t.Fatal(err)
 	}
-	steps, err := p.Configure("all", "all")
+	steps, err := p.Configure("", "all", "all")
 	if err != nil || steps <= info.Steps {
 		t.Fatalf("with the summary: %d steps against %d, %v", steps, info.Steps, err)
 	}
 	if _, _, err := p.Render(50, runes, fg, bg); err != nil {
 		t.Errorf("drawing after Configure: %v", err)
 	}
-	if _, err := p.Configure("rain", "none"); err == nil || !strings.Contains(err.Error(), "unknown") {
+	if _, err := p.Configure("", "rain", "none"); err == nil || !strings.Contains(err.Error(), "unknown") {
 		t.Errorf("an unknown name: %v", err)
+	}
+}
+
+func TestMapStyles(t *testing.T) {
+	_, data := sample(t, false)
+	for _, style := range []string{StyleTreemap, StylePetri} {
+		list, err := Switches(style)
+		hud := 0
+		for _, s := range list {
+			if s.Group == "hud" {
+				hud++
+			}
+		}
+		if err != nil || hud != 5 || list[len(list)-1].ID != "summary" || list[0].Group != "scenery" {
+			t.Fatalf("%s: switches %+v, %v", style, list, err)
+		}
+		p, info, err := LoadWith(data, Options{Style: style, Duration: 5, FPS: 12})
+		if err != nil || info.Style != style {
+			t.Fatalf("%s: %+v, %v", style, info, err)
+		}
+		if err := p.SetSize(80, 24); err != nil {
+			t.Fatal(err)
+		}
+		r, fg, bg := buffers(p)
+		if _, _, err := p.Render(info.Steps, r, fg, bg); err != nil {
+			t.Fatalf("%s: %v", style, err)
+		}
+		steps, err := p.Configure("", "flash", "header,summary")
+		if err != nil || steps <= info.Steps {
+			t.Errorf("%s: configure with the summary: %d steps (was %d), %v", style, steps, info.Steps, err)
+		}
+		if _, err := p.Configure("", "trees", "header"); err == nil {
+			t.Errorf("%s: configure takes the scenery of the skyline", style)
+		}
+		if s := p.Summary(); !strings.HasSuffix(s, " territories.") {
+			t.Errorf("%s: summary %q", style, s)
+		}
+	}
+	if _, _, err := LoadWith(data, Options{Style: StyleTreemap, Scenery: "trees"}); err == nil {
+		t.Errorf("a treemap with trees is taken")
+	}
+}
+
+func TestConfigureChangesTheStyle(t *testing.T) {
+	_, data := sample(t, false)
+	p, info, err := LoadWith(data, Options{Duration: 5, FPS: 12})
+	if err != nil || info.Style != StyleSkyline {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if got := Styles(); len(got) != 3 || got[0] != StyleSkyline {
+		t.Fatalf("styles %v", got)
+	}
+	if err := p.SetSize(80, 24); err != nil {
+		t.Fatal(err)
+	}
+	r, fg, bg := buffers(p)
+	for _, style := range []string{StylePetri, StyleTreemap, StyleSkyline} {
+		// The scenery of the style asked for, and the same panels.
+		steps, err := p.Configure(style, "all", "header,ticker")
+		if err != nil || steps < 1 || p.Style() != style {
+			t.Fatalf("%s: %d steps, style %s, %v", style, steps, p.Style(), err)
+		}
+		if _, _, err := p.Render(steps, r, fg, bg); err != nil {
+			t.Errorf("%s: %v", style, err)
+		}
+	}
+	// An empty style keeps the one on show; an unknown one is refused.
+	if _, err := p.Configure("", "trees", "board"); err != nil || p.Style() != StyleSkyline {
+		t.Errorf("an empty style: %s, %v", p.Style(), err)
+	}
+	if _, err := p.Configure("galaxy", "", ""); err == nil || p.Style() != StyleSkyline {
+		t.Errorf("an unknown style: %s, %v", p.Style(), err)
+	}
+	// The scenery of another style is refused.
+	if _, err := p.Configure(StylePetri, "trees", ""); err == nil {
+		t.Errorf("petri took the trees of the skyline")
 	}
 }

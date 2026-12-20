@@ -17,8 +17,7 @@ import (
 func runExport(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse export", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	since := fs.String("since", "", "first commit date to include (passed to git log)")
-	until := fs.String("until", "", "last commit date to include (passed to git log)")
+	since, until := dateFlags(fs, "include")
 	outPath := fs.String("o", "-", "write to this `file` (ending in .gz to compress), or to the standard output")
 	anonymize := fs.Bool("anonymize", false, "replace author names, file names and commit subjects by labels")
 	name := fs.String("name", "", "name of the repository in the file (default: the name of the folder, or \"anonymized\")")
