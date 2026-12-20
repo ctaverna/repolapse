@@ -34,6 +34,7 @@ export function parseParams(search) {
     loop: q.get('loop') === '1',
     embed: q.get('embed') === '1',
     options: q.get('options') === '1',
+    controls: q.get('controls') === '1',
     font: number(q.get('font'), 0, 8, 40, true),
   };
 }

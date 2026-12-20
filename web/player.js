@@ -24,6 +24,7 @@ const params = parseParams(location.search);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (params.embed) document.body.classList.add('embed');
 if (params.embed && params.options) document.body.classList.add('with-options');
+if (params.embed && params.controls) document.body.classList.add('with-controls');
 
 const state = {
   loaded: false,
