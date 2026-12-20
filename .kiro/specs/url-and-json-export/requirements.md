@@ -4,7 +4,7 @@ Scope: two features that share one idea, a history that does not have to come fr
 directory. (1) `repolapse URL` clones a public repository into a temporary directory and replays
 it. (2) `repolapse export` writes a history as a JSON file, and every command that takes a
 repository also takes such a file. The file is what a web player and the
-[gallery](https://github.com/ctaverna/repolapse-gallery) will read.
+[gallery](https://ctaverna.github.io/projects/repolapse/gallery/) will read.
 
 Out of scope: the web player, the gallery checks, GIF export. They consume the format defined here.
 
