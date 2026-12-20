@@ -64,6 +64,14 @@ page can put them in the address of the next replay it loads, so the choices car
 
 - It asks for nothing but its own files and the file you name. It sets no cookie and stores nothing.
   It has a Content Security Policy that allows scripts only from its own site.
+- It counts how it is used, on the published site only (`ctaverna.github.io`), and not at all when
+  the browser sends "Do Not Track" or Global Privacy Control. Two small messages go to Google
+  Analytics: one when a replay starts and one when the page is left. They say the style on show,
+  whether the player is in a frame and whether the file came from a link; the seconds the replay
+  was playing, whether it reached the end, and how many times the visitor moved in it, used full
+  screen or changed a switch. They never hold the address or the name of the file, anything from
+  inside it, the address of the page or the referrer. The number that ties the two messages is
+  random, made when the page opens and forgotten when it closes. The code is `web/stats.js`.
 - Text from a file (names, subjects) is painted on the canvas or set as text, never as HTML.
 - A file larger than 64 MB once unpacked is refused, as in the terminal.
 - It cannot clone a repository: browsers cannot reach Git hosts. Make the file with

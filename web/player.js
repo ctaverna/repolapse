@@ -5,6 +5,7 @@
 // are set as text, and the picture is painted on the canvas.
 
 import { Painter, chooseGrid, MIN_COLS, MIN_ROWS } from './painter.js';
+import { Stats, mayCount, request } from './stats.js';
 import {
   parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, MAX_FILE_BYTES,
   enabledIn, listOf, addressOf,
@@ -36,6 +37,29 @@ const state = {
 };
 
 const clock = new Clock(() => performance.now());
+
+// A count of how the player is used (see stats.js for what it holds and what it never does).
+// The key can only write counts to one property; it cannot read anything.
+const STATS = { id: 'G-FEFPY9DSF8', key: 'TewH3KJcSrWdG2aHf2H_ZA', site: 'ctaverna.github.io' };
+const counting = mayCount({
+  ...STATS,
+  hostname: location.hostname,
+  doNotTrack: navigator.doNotTrack,
+  gpc: navigator.globalPrivacyControl === true,
+});
+const stats = new Stats({
+  random: () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
+  send: (visit, name, params) => {
+    if (!counting) return;
+    const { url, init } = request(STATS, visit, name, params);
+    fetch(url, init).catch(() => {});
+  },
+});
+let styleOnShowNow = '';
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') stats.end(styleOnShowNow);
+});
+addEventListener('pagehide', () => stats.end(styleOnShowNow));
 const painter = new Painter(els.canvas, { devicePixelRatio: window.devicePixelRatio || 1 });
 let wasmReady = null;
 
@@ -177,6 +201,8 @@ function start(info) {
   els.seek.value = '1';
   els.summary.textContent = '';
   hideMessage();
+  styleOnShowNow = info.style || 'skyline';
+  stats.started({ style: styleOnShowNow, embed: params.embed ? 1 : 0, from_link: params.src ? 1 : 0 });
   buildOptions(info.style);
   resize(true);
 
@@ -197,6 +223,7 @@ function start(info) {
 
 function tick() {
   if (!state.loaded) return;
+  stats.tick(performance.now(), clock.running);
   const step = stepAt(clock.elapsed(), state.fps, state.steps);
   if (step !== state.shown) render(step);
   if (clock.running && step >= state.steps) {
@@ -225,6 +252,7 @@ function render(step) {
 }
 
 function finish(notify) {
+  if (notify) stats.reachedEnd();
   els.summary.textContent = repolapse.summary();
   if (notify && window.parent !== window) {
     window.parent.postMessage({ type: 'repolapse-ended', name: state.info.name }, '*');
@@ -317,6 +345,7 @@ function togglePlay() {
 function seekTo(step) {
   if (!state.loaded) return;
   const s = Math.min(Math.max(step, 1), state.steps);
+  stats.moved();
   clock.seek(startOf(s, state.fps));
   render(s);
   if (s < state.steps) els.summary.textContent = '';
@@ -330,7 +359,10 @@ els.restart.addEventListener('click', () => {
 els.seek.addEventListener('input', () => seekTo(Number(els.seek.value)));
 els.fullscreen.addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen?.();
+  else {
+    document.documentElement.requestFullscreen?.();
+    stats.fullscreen();
+  }
 });
 els.canvas.addEventListener('click', togglePlay);
 
@@ -475,12 +507,14 @@ function heading(text) {
 // Another style: its own scenery, all on, and the same panels.
 function changeStyle(style, defaultStyle) {
   params.style = style === defaultStyle ? '' : style;
+  styleOnShowNow = style;
   params.scenery = '';
   buildOptions(style, true);
   applyOptions();
 }
 
 function applyOptions() {
+  stats.changed();
   const lists = { style: styleOnShow };
   for (const group of Object.keys(choices)) lists[group] = listOf(switches, group, choices[group]);
   const result = repolapse.configure(lists);
