@@ -15,5 +15,6 @@ setting added once is available in both.
 
 ## Gallery
 
-- Catalog page with an embedded player (see the gallery repository).
+- Catalog page with an embedded player (done: the gallery on the project site,
+  <https://ctaverna.github.io/projects/repolapse/gallery/>).
 - Metadata per entry: title, repository URL, commit count, date of export.

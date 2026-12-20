@@ -4,7 +4,7 @@ Scope: a static web page that plays a history file in the browser, with the same
 terminal shows. The program of `internal/...` is compiled to WebAssembly and does all the work; the
 page only loads the file, asks for pictures and paints them. It reads the files described in
 `docs/history-format.md` and is what the
-[gallery](https://github.com/ctaverna/repolapse-gallery) links to.
+[gallery](https://ctaverna.github.io/projects/repolapse/gallery/) links to.
 
 Out of scope: the gallery pages and their checks, cloning a repository in the browser (browsers
 cannot reach Git hosts), GIF and video export, a server of any kind.

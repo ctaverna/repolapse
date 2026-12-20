@@ -116,8 +116,8 @@ background stops the loop, and on return the replay continues from the step for 
 
 The source is in this repository (`web/`, `cmd/repolapse-web`), so that the player and the format
 change together. The release workflow runs `scripts/build-web.sh` and publishes the folder to the
-Pages of this repository, under `/play/`. The gallery repository has its own pages (a list of
-entries) and links to `…/play/?src=<raw address of the file>`. `raw.githubusercontent.com` answers
+Pages of this repository, under `/play/`. The gallery page is on the project site; its files are in
+the gallery repository, and it links to `…/play/?src=<address of the file>`. `raw.githubusercontent.com` answers
 with the header that allows a page on another site to read it, so no copy of the files is needed.
 
 Enabling GitHub Pages for the repository is a setting of the owner; the task that needs it says so.
