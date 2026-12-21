@@ -15,11 +15,13 @@ be shared as a file and played in the browser (see below).
 *Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
 2012), in about eight seconds. A normal replay lasts 60 seconds.*
 
-Three histories, three very different cities (shown small; each runs 10 to 12 seconds):
+The city is one of three views of the same history. Here are the first years of Bitcoin as a
+skyline, then as a treemap, then as colonies in a petri dish (`--style`), five seconds each:
 
-| Go, forty years | Git, four months | Redis, two years |
-|---|---|---|
-| ![Go from 1972 to 2012: a huge skyline](docs/mini-go.gif) | ![Git in 2005: a fast start, then a hand-over](docs/mini-git.gif) | ![Redis in 2009 and 2010: a small, young town](docs/mini-redis.gif) |
+![Bitcoin from 2009 to 2012 replayed three times: as a city skyline, as a treemap and as colonies in a petri dish](docs/three-views.gif)
+
+More histories, each with a note on what to watch, are in the
+[gallery](https://ctaverna.github.io/projects/repolapse/gallery/).
 
 ## Install
 
