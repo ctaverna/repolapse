@@ -3,22 +3,19 @@
 [![CI](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml/badge.svg)](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Replay the history of any Git repository as a city skyline, in your terminal.
-
-![Forty years of Go in eight seconds: the city grows from a single building site in 1972 to a skyline in 2012, while the camera pulls back](docs/go-1972-2012.gif)
-
-Every directory is a building. As the commits play, buildings rise, windows light up in the
-colour of whoever is working there, new districts go up under scaffolding, and the camera pulls
-back as the city outgrows the screen. One binary, reading `git log`; no server. A history can also
-be shared as a file and played in the browser (see below).
-
-*Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
-2012), in about eight seconds. A normal replay lasts 60 seconds.*
-
-The city is one of three views of the same history. Here are the first years of Bitcoin as a
-skyline, then as a treemap, then as colonies in a petri dish (`--style`), five seconds each:
+Replay the history of any Git repository in your terminal: as a city skyline, a treemap or
+colonies in a petri dish.
 
 ![Bitcoin from 2009 to 2012 replayed three times: as a city skyline, as a treemap and as colonies in a petri dish](docs/three-views.gif)
+
+The commits play in order and the project grows on screen: files appear, change and go quiet, and
+every author has a colour. Choose how to draw it with `--style`: a **skyline**, where directories
+are buildings that rise floor by floor; a **treemap**, where files are tiles on a map; or a
+**petri** dish, where groups of files are colonies that grow and drift. One binary, reading
+`git log`; no server. A history can also be shared as a file and played in the browser (see below).
+
+*Above: the first years of Bitcoin, from 2009 to 2012, in each view, five seconds each. A normal
+replay lasts 60 seconds.*
 
 More histories, each with a note on what to watch, are in the
 [gallery](https://ctaverna.github.io/projects/repolapse/gallery/).
@@ -114,7 +111,7 @@ repolapse [options] REPO
 | `--duration SECONDS` | 60 | length of the replay |
 | `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
-| `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [Other views](#other-views)) |
+| `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
 | `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
 | `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
 
@@ -132,7 +129,7 @@ last picture is held. The scenery is what each style draws to look alive, and ca
 | `--version` | | print the version |
 
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
-whatever way the program ends. If you resize the window, the city adjusts and the replay goes on.
+whatever way the program ends. If you resize the window, the picture adjusts and the replay goes on.
 
 ### One frame
 
@@ -171,8 +168,8 @@ repolapse export --anonymize -o shape.json.gz my-repo  # share the shape, not th
 ```
 
 A name ending in `.gz` is compressed. `--anonymize` replaces author names, directory and file names
-and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the city keeps its shape, but its
-colours change, because they come from the names. Without it, names and paths are written as they
+and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the picture keeps its shape, but
+its colours change, because they come from the names. Without it, names and paths are written as they
 are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
 
@@ -192,9 +189,19 @@ https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
 
 ## What you see
 
-How to read the picture, in one line each: a building is a directory, a floor is a number of files
-(the ruler beside the city says how many), a lit window is a commit, and its colour is the author's
-colour on the billboard.
+The three views draw the same data with the same colours: every author has one, and it is the
+colour on the board of busiest authors. The panels are the same in every view (see `--hud`):
+
+- **The panels.** The header shows the repository, the commit count, the date, the clock and the
+  number of files; a board lists the busiest authors; a calendar shows the days of the year with
+  commits; the ticker at the bottom shows the commit on show. Every commit is applied exactly once, and long silences in a history get a little extra
+  screen time, so that early, sparse years stay readable.
+
+### Skyline
+
+The default view. How to read it, in one line each: a building is a directory, a floor is a number
+of files (the ruler beside the city says how many), a lit window is a commit, and its colour is the
+author's colour.
 
 - **The city.** Every directory is a building. A big directory is split into its subdirectories;
   small ones share a building, so there are about twenty in all (twelve to thirty for unusual
@@ -210,15 +217,9 @@ colour on the billboard.
   scaffolding (and a crane, where there is room); buildings that empty out come down in rubble.
 - **The sky.** It runs through day and night as the replay goes, following the times of day of the
   commits loosely and smoothed so that it never flashes. It is scenery, not data: the real date
-  and time of the commit on show are in the header.
-- **The text.** The header shows the repository, the commit count, the date, the clock and the
-  number of files and buildings; a billboard lists the ten busiest authors; the ticker at the
-  bottom shows the commit on show. Every commit is applied exactly once, and long silences in a
-  history get a little extra screen time, so that early, sparse years stay readable.
+  and time of the commit on show are in the header, with the number of buildings.
 
-[`docs/algorithms.md`](docs/algorithms.md) explains how all of this is computed.
-
-## Other views
+### Treemap and petri
 
 `--style treemap` and `--style petri` show the same history as a map. The groups of files are the
 same as the city's buildings; each is a territory, with its name and its number of files written
@@ -243,8 +244,6 @@ stands out.
   bright rim that breathes, wobbling edges, and specks of its colour around it. A small colony
   has its label beside it.
 
-All the styles have the same panels (see `--hud` above).
-
 How busy a territory is (its vitality) counts the changes to its files, halved every 30 days of
 history.
 
@@ -252,6 +251,8 @@ history.
 repolapse --style treemap go
 repolapse --style petri --hud header,ticker --scenery motion,fade go.json.gz
 ```
+
+[`docs/algorithms.md`](docs/algorithms.md) explains how all of this is computed.
 
 ## Good to know
 

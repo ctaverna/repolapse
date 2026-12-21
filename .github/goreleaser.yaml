@@ -63,7 +63,8 @@ release:
   # A tag like v0.1.0-rc1 makes a pre-release.
   prerelease: auto
   header: |
-    Replay the history of any Git repository as a city skyline, in your terminal.
+    Replay the history of any Git repository in your terminal: as a city skyline, a treemap or
+    colonies in a petri dish.
 
     ## Install
 
@@ -90,7 +91,7 @@ homebrew_casks:
       name: homebrew-tap
       token: "{{ .Env.TAP_GITHUB_TOKEN }}"
     homepage: "https://github.com/ctaverna/repolapse"
-    description: "Replay the history of any Git repository as a city skyline, in your terminal"
+    description: "Replay the history of any Git repository in your terminal, as a skyline, a treemap or a petri dish"
     skip_upload: auto
     commit_msg_template: "Update repolapse to {{ .Tag }}"
     # The binary is not signed with an Apple Developer ID, so macOS would refuse to
@@ -113,7 +114,7 @@ scoops:
       name: scoop-bucket
       token: "{{ .Env.TAP_GITHUB_TOKEN }}"
     homepage: "https://github.com/ctaverna/repolapse"
-    description: "Replay the history of any Git repository as a city skyline, in your terminal"
+    description: "Replay the history of any Git repository in your terminal, as a skyline, a treemap or a petri dish"
     license: MIT
     skip_upload: auto
     commit_msg_template: "Update repolapse to {{ .Tag }}"
