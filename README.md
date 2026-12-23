@@ -18,7 +18,7 @@ are buildings that rise floor by floor; a **treemap**, where files are tiles on 
 replay lasts 60 seconds.*
 
 More histories, each with a note on what to watch, are in the
-[gallery](https://ctaverna.github.io/projects/repolapse/gallery/).
+[gallery](https://ctaverna.github.io/projects/repolapse/gallery/?utm_source=github).
 
 ## Install
 
@@ -302,7 +302,7 @@ in a petri dish it is the pixels a file takes a side, such as `1.38`. `<vitality
 
 repolapse started as a benchmark. I asked five open-weight models on Amazon Bedrock to write this
 program from the same brief, with one round of code review, and wrote about it in
-[*"Amazon Ergo vs 4 open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/).
+[*"Amazon Ergo vs 4 open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/?utm_source=github).
 The brief, the reviews, the harness and every model's program are in
 [repolapse-lab](https://github.com/ctaverna/repolapse-lab/tree/2026-12-ergo-open-weight/benchmarks/2026-12-ergo-open-weight).
 
