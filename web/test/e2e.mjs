@@ -255,6 +255,8 @@ function assert(cond, message) {
 
 const ready = (tab) => waitFor(() => tab.eval('!document.getElementById("seek").disabled'), 'the history to load');
 const seekValue = (tab) => tab.eval('Number(document.getElementById("seek").value)');
+// The clock stops at once, the picture on the next frame: that frame may still show one more step.
+const nextFrame = (tab) => tab.eval('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
 const playLabel = (tab) => tab.eval('document.getElementById("play").getAttribute("aria-label")');
 
 await test('a history plays, pauses, seeks and ends', async (tab) => {
@@ -267,6 +269,7 @@ await test('a history plays, pauses, seeks and ends', async (tab) => {
 
   await tab.key(' ', 'Space', { text: ' ', vk: 32 });
   assert((await playLabel(tab)) === 'Play', 'space pauses');
+  await nextFrame(tab);
   const at = await seekValue(tab);
   await sleep(700);
   assert((await seekValue(tab)) === at, 'a paused replay stands still');
