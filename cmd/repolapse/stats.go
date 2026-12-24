@@ -18,9 +18,10 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse stats", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	since, until := dateFlags(fs, "include")
+	compileFilter := filterFlags(fs)
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
-		printf(stderr, "usage: repolapse stats [--since DATE] [--until DATE] REPO\n")
+		printf(stderr, "usage: repolapse stats [options] REPO\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -30,13 +31,18 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
+	filter, err := compileFilter()
+	if err != nil {
+		return badFilter(stderr, err)
+	}
 
 	start := time.Now()
-	src, err := source.Open(context.Background(), fs.Arg(0), source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout})
+	src, err := source.Open(context.Background(), fs.Arg(0), source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter})
 	if err != nil {
 		return loadFailed(stderr, err)
 	}
 	defer func() { _ = src.Close() }()
+	reportFilter(stderr, src.Filtered)
 	h := src.History
 	elapsed := time.Since(start)
 

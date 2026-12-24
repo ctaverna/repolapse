@@ -151,6 +151,11 @@ func (m *Map) tileColor(t *tile, frame int) cell.RGB {
 		if t.added {
 			amt = flashAdded
 		}
+		if t.author >= 0 && m.grey[t.author] {
+			// A highlight is on and the author is in grey: a flash that went
+			// to white would make the background the brightest thing.
+			amt = math.Min(amt, skyline.GreyFlash)
+		}
 		c = cell.Lerp(c, white, amt*(1-float64(f)/float64(n)))
 	}
 	return c
@@ -291,7 +296,7 @@ func (m *Map) drawTicker(g *cell.Grid) {
 		return
 	}
 	x := g.Text(1, y, cur.Short, accent, nil)
-	x = g.Text(x+2, y, skyline.Clean(cur.Author), m.color(cur.Author), nil)
+	x = g.Text(x+2, y, skyline.Clean(cur.Author), m.Color(cur.Author), nil)
 	g.Text(x+2, y, skyline.Fit(skyline.Clean(cur.Subject), max(0, g.W-x-3)), ink, nil)
 }
 

@@ -100,7 +100,9 @@ type Map struct {
 	days    []float64 // history day of each commit
 	authors []string  // index to name
 	aidx    map[string]int
-	colors  []cell.RGB // index to colour
+	colors  []cell.RGB // index to colour, in grey for the authors that are not highlighted
+	base    []cell.RGB // index to the author's own colour
+	grey    []bool     // index to whether a highlight draws the author in grey
 	counts  []int      // commits applied, per author
 	seen    []int      // authors in the order they were first seen
 
@@ -123,6 +125,27 @@ type Map struct {
 	pending  []*tile   // colony tiles that are waiting for a site
 	aff      *affinity // what the colonies changed together, nil for blocks
 	side     []int     // the side each colony slides to when it is blocked
+}
+
+// SetHighlight draws the authors called names in their colour and every other
+// author in grey. The names are the authors as the history spells them:
+// several spellings of one name can be given. No name, or only an empty one,
+// turns the highlight off.
+func (m *Map) SetHighlight(names ...string) {
+	on := map[string]bool{}
+	for _, n := range names {
+		if n != "" {
+			on[n] = true
+		}
+	}
+	for i, a := range m.authors {
+		m.grey[i] = len(on) > 0 && !on[a]
+		if m.grey[i] {
+			m.colors[i] = skyline.Grey(m.base[i])
+		} else {
+			m.colors[i] = m.base[i]
+		}
+	}
 }
 
 // New makes the map of a history. schedule says, for every frame, how many
@@ -148,6 +171,8 @@ func New(p *plan.Plan, h *history.History, schedule []int, fps int, shape Shape)
 			m.colors = append(m.colors, cols[a])
 		}
 	}
+	m.base = append([]cell.RGB(nil), m.colors...)
+	m.grey = make([]bool, len(m.colors))
 	m.counts = make([]int, len(m.authors))
 	m.calendar = skyline.NewCalendarPanel(h.Commits, m.fps)
 	for i := 0; i < p.Len(); i++ {

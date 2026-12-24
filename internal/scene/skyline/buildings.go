@@ -194,7 +194,11 @@ func (c *City) drawLit(g *cell.Grid, b *Building, left, base, whole int, cols []
 		switch it.w.Kind {
 		case FileAdded:
 			if k < 0.3 {
-				g.Put(x, y, '█', cell.Lerp(flashWhite, col, k/0.3), nil)
+				peak := flashWhite
+				if it.w.Grey {
+					peak = cell.Lerp(col, flashWhite, GreyFlash)
+				}
+				g.Put(x, y, '█', cell.Lerp(peak, col, k/0.3), nil)
 			} else {
 				g.Put(x, y, '█', cell.Lerp(col, glass, (k-0.3)/0.7), nil)
 			}

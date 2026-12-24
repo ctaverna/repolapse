@@ -74,6 +74,29 @@ body {
 #message.dragging { outline: 3px dashed var(--accent); outline-offset: 4px; }
 #progress { width: 100%; }
 
+/* What was left out of the replay, as the link asked for it: filters and a name that could not be used. */
+#notice {
+  position: absolute;
+  top: .5rem;
+  left: .5rem;
+  right: .5rem;
+  z-index: 1;
+  max-width: 40rem;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: .25rem .25rem .25rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+#notice[hidden] { display: none; }
+#notice-text { flex: 1 1 auto; align-self: center; overflow-wrap: anywhere; }
+#notice-text p { margin: .25rem 0; }
+#notice-close { flex: 0 0 auto; }
+
 #controls {
   flex: 0 0 auto;
   display: flex;

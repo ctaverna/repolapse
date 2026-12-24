@@ -6,6 +6,12 @@ export const DEFAULT_DURATION = 60;
 export const DEFAULT_FPS = 24;
 export const MAX_DURATION = 600;
 export const MAX_FPS = 60;
+// The limits of the filters and of the name to highlight, in characters.
+export const MAX_PATTERNS = 20;
+export const MAX_PATTERN_LENGTH = 100;
+export const MAX_NAME_LENGTH = 100;
+
+const characters = (text) => [...text].length;
 
 function number(value, fallback, min, max, integer) {
   if (value === null || value === '') return fallback;
@@ -20,9 +26,45 @@ function list(value) {
   return value && value.length <= 80 && /^[a-z, ]*$/i.test(value) ? value : '';
 }
 
-/** Reads the address of the page: what to load and how to play it. */
+// A list of patterns, such as "vendor,*.pb.go": split on commas, so a comma can
+// not be part of a pattern. Only the limits are checked here; the program checks
+// the patterns. Over a limit the whole list is ignored, with a warning.
+function patterns(name, value, warnings) {
+  if (!value) return [];
+  const items = value.split(',');
+  if (items.length > MAX_PATTERNS) {
+    warnings.push(`The ${name} list was ignored: it has more than ${MAX_PATTERNS} patterns.`);
+    return [];
+  }
+  if (items.some((item) => characters(item) > MAX_PATTERN_LENGTH)) {
+    warnings.push(`The ${name} list was ignored: a pattern is longer than ${MAX_PATTERN_LENGTH} characters.`);
+    return [];
+  }
+  return items;
+}
+
+// A name: text with no control characters, of a limited length.
+function nameOf(name, value, warnings) {
+  if (!value) return '';
+  if (characters(value) > MAX_NAME_LENGTH) {
+    warnings.push(`The ${name} was ignored: the name is longer than ${MAX_NAME_LENGTH} characters.`);
+    return '';
+  }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+    warnings.push(`The ${name} was ignored: the name has control characters.`);
+    return '';
+  }
+  return value;
+}
+
+/**
+ * Reads the address of the page: what to load and how to play it. exclude and
+ * only are lists of patterns, highlight a name; warnings are short messages,
+ * in plain text, about a parameter that was ignored.
+ */
 export function parseParams(search) {
   const q = new URLSearchParams(search);
+  const warnings = [];
   return {
     src: q.get('src') || '',
     duration: number(q.get('duration'), DEFAULT_DURATION, 0.1, MAX_DURATION, false),
@@ -36,6 +78,10 @@ export function parseParams(search) {
     options: q.get('options') === '1',
     controls: q.get('controls') === '1',
     font: number(q.get('font'), 0, 8, 40, true),
+    exclude: patterns('exclude', q.get('exclude'), warnings),
+    only: patterns('only', q.get('only'), warnings),
+    highlight: nameOf('highlight', q.get('highlight'), warnings),
+    warnings,
   };
 }
 

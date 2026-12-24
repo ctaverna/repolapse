@@ -75,11 +75,12 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	since, until := dateFlags(fs, "replay")
+	compileFilter := filterFlags(fs)
 	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
-	styleFlag, sceneryFlag, hudFlag := lookFlags(fs)
+	styleFlag, sceneryFlag, hudFlag, highlightFlag := lookFlags(fs)
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse [options] REPO\n")
@@ -122,7 +123,12 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
-	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout}
+	look.Highlight = *highlightFlag
+	filter, err := compileFilter()
+	if err != nil {
+		return badFilter(stderr, err)
+	}
+	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter}
 	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
 		return runPlay(rest[0], opts, *duration, *fps, *color, look, f, stderr)
 	}
@@ -136,7 +142,13 @@ func runPlain(repo string, opts source.Options, duration float64, fps int, look 
 		return loadFailed(stderr, err)
 	}
 	defer func() { _ = src.Close() }()
+	if isTerminal(stderr) {
+		reportFilter(stderr, src.Filtered)
+	}
 	h := src.History
+	if err := look.Check(h); err != nil {
+		return loadFailed(stderr, err)
+	}
 	frames := replay.FrameCount(duration, fps)
 	if look.IsMap() {
 		err = plain.WriteMap(stdout, look.Build(h, "", frames, fps).(*territory.Map), frames)
@@ -167,7 +179,7 @@ func dateFlags(fs *flag.FlagSet, verb string) (since, until *string) {
 
 // lookFlags adds the options that choose how the replay is drawn. Their
 // default is empty: the default of the style.
-func lookFlags(fs *flag.FlagSet) (style, scenery, hud *string) {
+func lookFlags(fs *flag.FlagSet) (style, scenery, hud, highlight *string) {
 	style = fs.String("style", "", "how to show the history: "+strings.Join(replay.Styles, ", ")+" (default skyline)")
 	usage := "what to draw besides the data: all, none, or a list of the style's own (default all):"
 	for _, s := range replay.Styles {
@@ -175,7 +187,8 @@ func lookFlags(fs *flag.FlagSet) (style, scenery, hud *string) {
 	}
 	scenery = fs.String("scenery", "", usage)
 	hud = fs.String("hud", "", "which panels to draw, for every style: all, none, or a list of "+strings.Join(scene.PanelNames, ", ")+" (default all but summary)")
-	return style, scenery, hud
+	highlight = fs.String("highlight", "", "draw the author called `NAME` in their colour and the others in grey, for every style\n(whole name, any case, as in the history; has no visible effect with --color none)")
+	return style, scenery, hud, highlight
 }
 
 // parseInterspersed parses flags that may come before, between or after the

@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -33,6 +34,54 @@ type Look struct {
 	// and the petri dish.
 	Scenery    skyline.Scenery
 	MapScenery territory.Scenery
+	// Highlight is the name of the author drawn in their own colour, with
+	// every other author in grey. Empty is no highlight. Check tells whether
+	// the history has an author of that name; Build leaves the highlight off when not.
+	Highlight string
+}
+
+// ErrUnknownAuthor is what Check returns when no author has the name.
+var ErrUnknownAuthor = errors.New("no such author")
+
+// UnknownAuthorError is the error of a highlight name that no author has. It
+// matches ErrUnknownAuthor with errors.Is.
+type UnknownAuthorError struct{ Name string }
+
+func (e *UnknownAuthorError) Error() string        { return fmt.Sprintf("no author named %q", e.Name) }
+func (e *UnknownAuthorError) Is(target error) bool { return target == ErrUnknownAuthor }
+
+// findAuthors looks a name up among the authors of the commits, ignoring case
+// and surrounding spaces, and gives every author that matches, as the history
+// spells them, in the order they first appear. Names that differ only by case
+// are different authors to the history and are all given.
+func findAuthors(h *history.History, name string) []string {
+	want := strings.TrimSpace(name)
+	var found []string
+	seen := map[string]bool{}
+	for i := range h.Commits {
+		a := h.Commits[i].Author
+		if seen[a] {
+			continue
+		}
+		seen[a] = true
+		if strings.EqualFold(strings.TrimSpace(a), want) {
+			found = append(found, a)
+		}
+	}
+	return found
+}
+
+// Check tells whether the highlight of the look names an author of h. It is
+// nil when there is no highlight. The history is the one the scene is built
+// from, so it is already filtered.
+func (l Look) Check(h *history.History) error {
+	if l.Highlight == "" {
+		return nil
+	}
+	if len(findAuthors(h, l.Highlight)) == 0 {
+		return &UnknownAuthorError{Name: l.Highlight}
+	}
+	return nil
 }
 
 // DefaultLook is the skyline with its default options.
@@ -101,7 +150,8 @@ func (l Look) WithSummary() Look {
 }
 
 // Build makes the scene of a history in this look: frames frames at fps frames
-// a second, with name in the header (not set when empty).
+// a second, with name in the header (not set when empty). A highlight that no
+// author has is left off: callers that must refuse it use Check first.
 func (l Look) Build(h *history.History, name string, frames, fps int) scene.Scene {
 	if l.IsMap() {
 		m := territory.New(plan.Build(h, 0), h, skyline.Schedule(h.Commits, frames), fps, l.shape())
@@ -110,10 +160,20 @@ func (l Look) Build(h *history.History, name string, frames, fps int) scene.Scen
 		}
 		m.SetScenery(l.MapScenery)
 		m.SetHUD(l.HUD)
+		m.SetHighlight(l.highlighted(h)...)
 		return m
 	}
 	c := Build(h, name, frames, fps)
 	c.SetScenery(l.Scenery)
 	c.SetHUD(l.HUD)
+	c.SetHighlight(l.highlighted(h)...)
 	return c
+}
+
+// highlighted is every author to highlight, as the history spells them.
+func (l Look) highlighted(h *history.History) []string {
+	if l.Highlight == "" {
+		return nil
+	}
+	return findAuthors(h, l.Highlight)
 }

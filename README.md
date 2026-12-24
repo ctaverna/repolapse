@@ -108,11 +108,14 @@ repolapse [options] REPO
 | Option | Default | What it does |
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
+| `--only PATTERN` | everything | keep only the files that match (see [Some of the files](#some-of-the-files)) |
+| `--exclude PATTERN` | nothing | leave out the files that match |
 | `--duration SECONDS` | 60 | length of the replay |
 | `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
 | `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
 | `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
+| `--highlight NAME` | none | draw the author called NAME in their colour and every other author in grey, in every style, on the board, the ticker and the traffic. The whole name, any case, as in the history after `.mailmap` and after the filters; an unknown name exits with status 1. It has no visible effect with `--color none`, and does not change `--plain` |
 | `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
 
 The panels are the header on top (name, date, counts), the billboard of the busiest authors, the
@@ -131,6 +134,51 @@ last picture is held. The scenery is what each style draws to look alive, and ca
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
 whatever way the program ends. If you resize the window, the picture adjusts and the replay goes on.
 
+### Some of the files
+
+`--exclude` leaves out files that say little, such as vendored or generated ones, and `--only`
+replays a part of the repository. Both can be given more than once; `--exclude` wins over `--only`.
+
+```bash
+repolapse --exclude vendor --exclude '*.pb.go' my-repo
+repolapse --only src/runtime --exclude testdata go
+```
+
+The picture is laid out on the files that are left, and the counts, the authors and their colours
+follow them. A commit that changes none of them is not shown, and neither is a commit
+with no changes at all, as most merges are.
+
+A pattern looks like a line of `.gitignore`. Quote it, so that your shell does not expand it:
+
+| Pattern | What it matches |
+|---|---|
+| `vendor`, `*.pb.go` | with no `/`: a file or a folder of that name, at any depth |
+| `vendor/` | only a folder, at any depth |
+| `src/gen`, `/vendor` | with a `/` before the end: from the root of the repository |
+| `**/testdata`, `src/**/gen` | `**` is any number of folders, or none |
+| `*`, `?`, `[a-z]`, `[!a-z]` | inside a name: any characters, one character, one of a set, one not in it |
+| `\*` | the character after the backslash, as it is |
+
+A folder that matches takes everything in it. Upper and lower case differ. The options work for
+`snapshot`, `stats` and `export` too, and for a history file; in an anonymized one, the names to
+match are the labels.
+
+### One author
+
+`--highlight NAME` draws one author in their usual colour and every other author in grey, in the
+skyline, the treemap and the petri dish, and on the board, the ticker and the traffic. It follows
+one person's work without changing what is replayed:
+
+```bash
+repolapse --highlight "Ada Lovelace" my-repo
+repolapse --only src --highlight "ada lovelace" my-repo   # any case, but the whole name
+```
+
+The name is the author's whole name, in any case, as the history gives it (after `.mailmap`). When
+the history has the name in two spellings that differ only by case, both are highlighted. It is
+looked up after the filters, so an author with no commit left is unknown. With `--color none` there
+is no colour to turn grey and the option has no visible effect. `--plain` is not changed.
+
 ### One frame
 
 `repolapse snapshot` draws a single frame of the replay, handy for looking at a moment of a
@@ -142,14 +190,14 @@ repolapse snapshot --frame 300 --size 100x30 go         # frame 300, on a 100×3
 repolapse snapshot --summary go                         # the picture that stays at the end
 ```
 
-It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the replay, plus
-`--size WIDTHxHEIGHT` (default `120x40`).
+It takes `--since`, `--until`, `--only`, `--exclude`, `--highlight`, `--duration`, `--fps` and `--color` like the
+replay, plus `--size WIDTHxHEIGHT` (default `120x40`).
 
 ### Numbers only
 
 `repolapse stats` prints the size of a history without drawing anything: commits, authors, files
-and the first and last commit. It takes `--since` and `--until`. Use it to choose a window before a
-replay.
+and the first and last commit. It takes `--since`, `--until`, `--only` and `--exclude`. Use it
+to choose a window, or to try a pattern, before a replay.
 
 ```bash
 repolapse stats --since 2010-01-01T00:00:00 --until 2012-03-29T00:00:00 go
@@ -170,7 +218,8 @@ repolapse export --anonymize -o shape.json.gz my-repo  # share the shape, not th
 A name ending in `.gz` is compressed. `--anonymize` replaces author names, directory and file names
 and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the picture keeps its shape, but
 its colours change, because they come from the names. Without it, names and paths are written as they
-are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
+are. With `--only` or `--exclude` the file holds only the files and the commits that are left, and
+does not say that something was left out. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
 
 ### In the browser
@@ -185,7 +234,7 @@ https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
 ```
 
 [`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
-`loop`, `embed`), how to put a player in another page, and how to build it.
+`loop`, `embed`, and `exclude`, `only` and `highlight`, which are the flags of the same name), how to put a player in another page, and how to build it.
 
 ## What you see
 

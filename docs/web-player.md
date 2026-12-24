@@ -24,6 +24,9 @@ file in a public GitHub repository works.
 | `fps` | frames per second (1 to 60) | 24 |
 | `scenery` | what is drawn besides the data: `all`, `none`, or a list of the style's own, as `--scenery` takes it (see the README) | all |
 | `hud` | which panels, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` | header,board,calendar,ticker |
+| `exclude` | leave out files, as `--exclude` does: a comma-separated list of patterns (see below) | none |
+| `only` | replay only these files or folders, as `--only` does: a comma-separated list of patterns | none |
+| `highlight` | draw this author in their colour and every other author in grey, as `--highlight` does | none |
 | `style` | the way to show the history: `skyline`, `treemap` or `petri` | skyline |
 | `t` | start at this many seconds | 0 |
 | `loop=1` | start again at the end | off |
@@ -31,6 +34,31 @@ file in a public GitHub repository works.
 | `font=N` | the font size, in pixels, to start from (8 to 40): a smaller font gives more cells and a sharper picture | 16 |
 | `controls=1` | with `embed=1`: the whole bar (play, start, position, time, full screen) instead of the play button only | off |
 | `options=1` | with `embed=1`: also the button of the panel of choices | off |
+
+## Filters and highlight
+
+`exclude` and `only` take the patterns of the command line (the README has the syntax: `vendor`,
+`*.pb.go`, `src/gen`, `**/testdata`), and `highlight` the whole name of an author, in any case, as
+it is in the history file:
+
+```
+.../play/?src=ADDRESS&only=src/cmd&exclude=*_test.go&highlight=Ada%20Lovelace
+```
+
+- A list is split on commas, so a comma cannot be part of a pattern in a link. Write spaces, letters
+  outside ASCII and other special characters percent-encoded (`%20`, `%C3%A7`); a `+` in a link is a
+  space, so write a plus as `%2B`.
+- The limits are 20 patterns, 100 characters for a pattern and 100 for the name. A parameter over a
+  limit is ignored and the player says so.
+- The filters are applied once, when the file is loaded, by the same code as the command line: the
+  city is laid out on the files that are kept, and a commit that changes none of them is left out.
+  The highlight is applied without loading the file again, to the history that is left after the
+  filters, so a name that has no commit left is unknown.
+- When a filter selects no file or no commit, or a pattern is not valid, or the name is not an
+  author, the player shows a short message at the top and plays without that setting, keeping the
+  others. When a filter fails, the name is looked up in the whole history. The message can be closed.
+- Patterns, names and messages are only ever shown as text. They are not written back into the
+  address, and they cannot run script, load a file or change the page.
 
 ## Choosing what to show
 

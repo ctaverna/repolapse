@@ -18,6 +18,7 @@ const els = {
   openButton: $('open-button'), summary: $('summary'), play: $('play'), restart: $('restart'),
   seek: $('seek'), time: $('time'), fullscreen: $('fullscreen'), openSmall: $('open-small'),
   file: $('file'), version: $('version'), optionsButton: $('options-button'), options: $('options'),
+  notice: $('notice'), noticeText: $('notice-text'), noticeClose: $('notice-close'),
 };
 
 const params = parseParams(location.search);
@@ -35,6 +36,7 @@ const state = {
   buffers: null,
   grid: null,
   ended: false,
+  highlight: '', // the author highlighted, when the program could use the name
 };
 
 const clock = new Clock(() => performance.now());
@@ -79,6 +81,19 @@ function showMessage(title, text, { error = false, progress = false, actions = f
 function hideMessage() {
   els.message.hidden = true;
 }
+
+// What was left out of the replay, and why: each message is a line of text.
+// Patterns and names are the visitor's, so they are only ever set as text.
+function showNotices(list) {
+  els.noticeText.replaceChildren(...list.map((text) => {
+    const line = document.createElement('p');
+    line.textContent = text;
+    return line;
+  }));
+  els.notice.hidden = list.length === 0;
+}
+
+els.noticeClose.addEventListener('click', () => showNotices([]));
 
 function showError(text) {
   state.loaded = false;
@@ -135,6 +150,7 @@ async function fetchSource(url) {
 }
 
 async function openBytes(bytes, label) {
+  showNotices([]);
   showMessage('Reading the history…', label, { progress: true });
   await new Promise((r) => setTimeout(r, 0)); // let the message show before the work
   try {
@@ -145,12 +161,13 @@ async function openBytes(bytes, label) {
   }
   const info = repolapse.load(bytes, {
     duration: params.duration, fps: params.fps, style: params.style, scenery: params.scenery, hud: params.hud,
+    exclude: params.exclude, only: params.only, highlight: params.highlight,
   });
   if (info.error) {
     showError(describeProgramError(info.error));
     return;
   }
-  start(info);
+  start(info, [...params.warnings, ...info.notices]);
 }
 
 function describeProgramError(message) {
@@ -190,8 +207,9 @@ async function openFile(file) {
 
 // ---- starting and playing ----------------------------------------------------
 
-function start(info) {
+function start(info, notices = []) {
   state.loaded = true;
+  state.highlight = info.highlight || '';
   state.info = info;
   state.steps = info.steps;
   state.fps = info.fps;
@@ -202,6 +220,7 @@ function start(info) {
   els.seek.value = '1';
   els.summary.textContent = '';
   hideMessage();
+  showNotices(notices);
   styleOnShowNow = info.style || 'skyline';
   stats.started({ style: styleOnShowNow, embed: params.embed ? 1 : 0, from_link: params.src ? 1 : 0 });
   buildOptions(info.style);
@@ -516,12 +535,17 @@ function changeStyle(style, defaultStyle) {
 
 function applyOptions() {
   stats.changed();
-  const lists = { style: styleOnShow };
+  const lists = { style: styleOnShow, highlight: state.highlight };
   for (const group of Object.keys(choices)) lists[group] = listOf(switches, group, choices[group]);
   const result = repolapse.configure(lists);
   if (result.error) {
     showError(result.error);
     return;
+  }
+  if (result.notice) {
+    // The name is not an author of the history on show: the highlight is off.
+    state.highlight = '';
+    showNotices([result.notice]);
   }
   state.steps = result.steps;
   els.seek.max = String(result.steps);

@@ -23,11 +23,12 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	since, until := dateFlags(fs, "replay")
+	compileFilter := filterFlags(fs)
 	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
-	styleFlag, sceneryFlag, hudFlag := lookFlags(fs)
+	styleFlag, sceneryFlag, hudFlag, highlightFlag := lookFlags(fs)
 	frame := fs.Int("frame", 0, "the frame to show, from 1")
 	at := fs.String("at", "", "show the first frame at or after this `date` (YYYY-MM-DD)")
 	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
@@ -58,6 +59,7 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
+	look.Highlight = *highlightFlag
 	if *summary {
 		look = look.WithSummary()
 	}
@@ -66,13 +68,23 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
+	filter, err := compileFilter()
+	if err != nil {
+		return badFilter(stderr, err)
+	}
 
-	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout})
+	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter})
 	if err != nil {
 		return loadFailed(stderr, err)
 	}
 	defer func() { _ = src.Close() }()
+	if isTerminal(stderr) {
+		reportFilter(stderr, src.Filtered)
+	}
 	hist := src.History
+	if err := look.Check(hist); err != nil {
+		return loadFailed(stderr, err)
+	}
 	frames := replay.FrameCount(*duration, *fps)
 	city := look.Build(hist, src.Meta.Name, frames, *fps)
 	city.SetSize(w, h)

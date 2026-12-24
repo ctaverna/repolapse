@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { gunzipSync } from 'node:zlib';
 
 const [siteArg, smallArg, bigArg] = process.argv.slice(2);
 if (!siteArg || !smallArg) {
@@ -460,6 +461,64 @@ await test('the panel changes the style, and the scenery with it', async (tab) =
   // Back to the default: the style leaves the address.
   await tab.eval('document.querySelector("#options .styles input[value=skyline]").click()');
   await waitFor(async () => !(await tab.eval('location.search')).includes('style='), 'the default style to leave the address');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+});
+
+// What a link says about filters and the highlight: the counts are in the label of the picture.
+const counts = async (tab) => {
+  const m = (await tab.eval('document.getElementById("canvas").getAttribute("aria-label")')).match(/: (\d+) commits, (\d+) authors\./);
+  return m ? { commits: Number(m[1]), authors: Number(m[2]) } : null;
+};
+const notices = (tab) => tab.eval('(() => { const n = document.getElementById("notice"); return n.hidden ? [] : [...document.querySelectorAll("#notice-text p")].map((p) => p.textContent); })()');
+
+await test('the filters and the highlight of the link', async (tab) => {
+  const text = readFileSync(small);
+  const authors = JSON.parse((text[0] === 0x1f && text[1] === 0x8b ? gunzipSync(text) : text).toString()).authors;
+  const name = encodeURIComponent(authors[0]);
+  const base = '/index.html?src=small.json.gz&duration=10';
+
+  await tab.open(base);
+  await ready(tab);
+  const all = await counts(tab);
+  assert(all && all.commits > 1 && (await notices(tab)).length === 0, 'no message without the parameters');
+
+  // A folder and a name: the history is the filtered one, with no message.
+  await tab.open(`${base}&only=cmd,internal&exclude=*_test.go&highlight=${name}`);
+  await ready(tab);
+  const some = await counts(tab);
+  assert(some && some.commits > 0 && some.commits < all.commits, `the filter keeps ${some && some.commits} of ${all.commits} commits`);
+  assert((await notices(tab)).length === 0, `messages: ${await notices(tab)}`);
+  await tab.shot('filter-and-highlight');
+
+  // No file: a message, and the whole history plays.
+  await tab.open(`${base}&only=no%20such%20folder`);
+  await ready(tab);
+  let list = await notices(tab);
+  assert(list.length === 1 && list[0].includes('no file matches the filters'), `messages: ${list}`);
+  assert((await counts(tab)).commits === all.commits, 'the whole history plays without the filter');
+
+  // A bad pattern and an unknown name: two messages, set as text, never as markup.
+  await tab.open(`${base}&exclude=${encodeURIComponent('<b>x</b>[')}&highlight=${encodeURIComponent('<i>Nobody</i>')}`);
+  await ready(tab);
+  list = await notices(tab);
+  assert(list.length === 2 && list[0].includes('<b>x</b>[') && list[1].includes('<i>Nobody</i>'), `messages: ${list}`);
+  assert(await tab.eval('document.querySelectorAll("#notice *").length === 4'), 'the messages hold no element of their own'); // text, p, p, button
+  assert((await counts(tab)).commits === all.commits, 'the whole history plays');
+  await tab.shot('notices');
+  await tab.click('#notice-close');
+  assert((await notices(tab)).length === 0, 'the message can be dismissed');
+
+  // Over the limits: ignored, with a message from the page.
+  await tab.open(`${base}&only=${Array.from({ length: 21 }, (_, i) => 'p' + i).join(',')}&highlight=${'a'.repeat(101)}`);
+  await ready(tab);
+  list = await notices(tab);
+  assert(list.length === 2 && list[0].includes('more than 20') && list[1].includes('longer than 100'), `messages: ${list}`);
+
+  // The highlight goes through configure, with no reload; a name no author has is left off, with a message.
+  const configure = (highlight) => tab.eval(`repolapse.configure({ style: 'skyline', scenery: 'all', hud: 'all', highlight: ${JSON.stringify(highlight)} })`);
+  assert((await configure(authors[0].toUpperCase())).notice === '', 'a known name in another case');
+  assert((await configure('Nobody')).notice === 'The highlight was ignored: no author named "Nobody"', 'an unknown name');
+  assert((await configure('')).notice === '', 'no highlight');
   assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
 });
 

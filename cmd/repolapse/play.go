@@ -41,7 +41,13 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 		return loadFailed(stderr, err)
 	}
 	defer func() { _ = src.Close() }()
+	if loading {
+		reportFilter(stderr, src.Filtered)
+	}
 	hist, name := src.History, src.Meta.Name
+	if err := look.Check(hist); err != nil {
+		return loadFailed(stderr, err)
+	}
 
 	frames := replay.FrameCount(duration, fps)
 	scn := look.Build(hist, name, frames, fps)

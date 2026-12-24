@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ctaverna/repolapse/internal/histfile"
+	"github.com/ctaverna/repolapse/internal/history"
+	"github.com/ctaverna/repolapse/internal/pathfilter"
 	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/scene"
 )
@@ -22,6 +25,13 @@ const (
 	MaxDuration = 600.0
 	MaxCols     = 400
 	MaxRows     = 200
+
+	// MaxPatterns is the most patterns a list of filters may have, and
+	// MaxPatternLen and MaxNameLen the most characters of a pattern and of
+	// the name to highlight. Over a limit the parameter is ignored.
+	MaxPatterns   = 20
+	MaxPatternLen = 100
+	MaxNameLen    = 100
 
 	DefaultDuration = 60.0
 	DefaultFPS      = 24
@@ -93,11 +103,19 @@ type Info struct {
 	Steps      int
 	Frames     int
 	FPS        int
+	// Highlight is the name of the author highlighted: empty when none was
+	// asked for or when it was ignored.
+	Highlight string
+	// Notices are short messages for the visitor, in plain text: a filter
+	// or a highlight that could not be used, and so was left out. The
+	// replay plays without the setting that failed and with the others.
+	Notices []string
 }
 
 // Player holds a loaded replay.
 type Player struct {
 	r    *replay.Replay
+	h    *history.History // the history on show: filtered, when a filter was given
 	name string
 	cols int
 	rows int
@@ -114,6 +132,11 @@ type Options struct {
 	// skyline.ParseScenery and skyline.ParseHUD). Empty means the default.
 	Scenery string
 	HUD     string
+	// Exclude and Only are the filters of --exclude and --only, applied once,
+	// when the history is read. Highlight is the name of the author to draw
+	// in colour, with the others in grey.
+	Exclude, Only []string
+	Highlight     string
 }
 
 // Load reads a history file (plain or gzip) and prepares a replay of
@@ -146,16 +169,72 @@ func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	if err != nil {
 		return nil, Info{}, err
 	}
+	var notices []string
+	h, notices = filtered(h, o.Only, o.Exclude)
+	look.Highlight = o.Highlight
+	if msg := checkHighlight(look, h); msg != "" {
+		notices = append(notices, msg)
+		look.Highlight = ""
+	}
 	frames := replay.FrameCount(duration, fps)
 	r := replay.New(h, meta.Name, frames, fps)
 	r.SetLook(look)
-	p = &Player{r: r, name: meta.Name, cols: 120, rows: 40}
+	p = &Player{r: r, h: h, name: meta.Name, cols: 120, rows: 40}
 	info = Info{
 		Style: look.Style, Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
 		Commits: len(h.Commits), Authors: len(h.Authors()), Files: len(h.Files()),
 		Steps: r.Steps(), Frames: frames, FPS: fps,
+		Highlight: look.Highlight, Notices: notices,
 	}
 	return p, info, nil
+}
+
+// filtered applies the filters to the history. A list over a limit is
+// ignored. A filter that fails (a bad pattern, no file left, no commit left)
+// is ignored as a whole and the history is returned as it is; the second
+// result says what was left out and why.
+func filtered(h *history.History, only, exclude []string) (*history.History, []string) {
+	var notices []string
+	for _, l := range []struct {
+		name string
+		list *[]string
+	}{{"only", &only}, {"exclude", &exclude}} {
+		if len(*l.list) > MaxPatterns {
+			notices = append(notices, fmt.Sprintf("The %s list was ignored: it has more than %d patterns.", l.name, MaxPatterns))
+			*l.list = nil
+			continue
+		}
+		for _, pat := range *l.list {
+			if utf8.RuneCountInString(pat) > MaxPatternLen {
+				notices = append(notices, fmt.Sprintf("The %s list was ignored: a pattern is longer than %d characters.", l.name, MaxPatternLen))
+				*l.list = nil
+				break
+			}
+		}
+	}
+	f, err := pathfilter.Compile(only, exclude)
+	if err == nil && f != nil {
+		var fh *history.History
+		if fh, _, err = history.Filter(h, f.Selected); err == nil {
+			return fh, notices
+		}
+	}
+	if err != nil {
+		notices = append(notices, "The filters were ignored: "+err.Error())
+	}
+	return h, notices
+}
+
+// checkHighlight is the message to show when the highlight of the look cannot
+// be used on the history, or empty when it can.
+func checkHighlight(look replay.Look, h *history.History) string {
+	if utf8.RuneCountInString(look.Highlight) > MaxNameLen {
+		return fmt.Sprintf("The highlight was ignored: the name is longer than %d characters.", MaxNameLen)
+	}
+	if err := look.Check(h); err != nil {
+		return "The highlight was ignored: " + err.Error()
+	}
+	return ""
 }
 
 // Styles lists the styles the page may offer, the default first.
@@ -165,11 +244,14 @@ func Styles() []string { return append([]string(nil), replay.Styles...) }
 func (p *Player) Style() string { return p.r.Look().Style }
 
 // Configure changes the style and what is drawn, with lists as in Options;
-// an empty style keeps the one on show. The replay goes on from where the
-// page is; it returns the number of steps, which can change (the summary is
-// held longer than the bare last picture). The scenery list is the one of the
-// style asked for.
-func (p *Player) Configure(style, scenery, hud string) (steps int, err error) {
+// an empty style keeps the one on show. highlight is the name of the author
+// to highlight, empty for none; it is looked up in the history on show, which
+// is not read again. A name that no author has is not an error: the highlight
+// is left off, the rest is applied, and notice says so. The replay goes on
+// from where the page is; it returns the number of steps, which can change
+// (the summary is held longer than the bare last picture). The scenery list
+// is the one of the style asked for.
+func (p *Player) Configure(style, scenery, hud, highlight string) (steps int, notice string, err error) {
 	defer recoverTo(&err)
 	if style == "" {
 		style = p.r.Look().Style
@@ -183,10 +265,14 @@ func (p *Player) Configure(style, scenery, hud string) (steps int, err error) {
 	}
 	look, err := replay.ParseLook(style, scenery, hud)
 	if err != nil {
-		return 0, err
+		return 0, "", err
+	}
+	look.Highlight = highlight
+	if notice = checkHighlight(look, p.h); notice != "" {
+		look.Highlight = ""
 	}
 	p.r.SetLook(look)
-	return p.r.Steps(), nil
+	return p.r.Steps(), notice, nil
 }
 
 // SetSize sets the size of the picture in cells.

@@ -20,6 +20,22 @@ func fail(err error) any { return map[string]any{"error": err.Error()} }
 
 func errMsg(s string) any { return map[string]any{"error": s} }
 
+// stringList reads a JavaScript array of strings. Anything else is left out, and
+// so is everything past the limit that webapi would refuse anyway.
+func stringList(v js.Value) []string {
+	if v.Type() != js.TypeObject || !v.InstanceOf(js.Global().Get("Array")) {
+		return nil
+	}
+	n := min(v.Length(), webapi.MaxPatterns+1)
+	var out []string
+	for i := 0; i < n; i++ {
+		if e := v.Index(i); e.Type() == js.TypeString {
+			out = append(out, e.String())
+		}
+	}
+	return out
+}
+
 func fn(f func(args []js.Value) any) js.Func {
 	return js.FuncOf(func(_ js.Value, args []js.Value) (out any) {
 		defer func() {
@@ -33,7 +49,10 @@ func fn(f func(args []js.Value) any) js.Func {
 
 func main() {
 	api := map[string]any{
-		// load(bytes, {duration, fps, scenery, hud}) -> {name, url, commits, authors, files, anonymized, steps, frames, fps}
+		// load(bytes, {duration, fps, style, scenery, hud, exclude, only, highlight}) ->
+		// {style, name, url, commits, authors, files, anonymized, steps, frames, fps, highlight, notices}
+		// exclude and only are arrays of patterns. notices is an array of short
+		// messages for the visitor: a filter or a highlight that was left out.
 		"load": fn(func(a []js.Value) any {
 			if len(a) < 1 || a[0].Type() != js.TypeObject {
 				return errMsg("load needs the bytes of the file")
@@ -57,13 +76,22 @@ func main() {
 				if v := a[1].Get("hud"); v.Type() == js.TypeString {
 					o.HUD = v.String()
 				}
+				o.Exclude, o.Only = stringList(a[1].Get("exclude")), stringList(a[1].Get("only"))
+				if v := a[1].Get("highlight"); v.Type() == js.TypeString {
+					o.Highlight = v.String()
+				}
 			}
 			p, info, err := webapi.LoadWith(data, o)
 			if err != nil {
 				return fail(err)
 			}
 			player = p
+			notices := js.Global().Get("Array").New()
+			for _, n := range info.Notices {
+				notices.Call("push", n)
+			}
 			return map[string]any{
+				"highlight": info.Highlight, "notices": notices,
 				"style": info.Style, "name": info.Name, "url": info.URL, "commits": info.Commits, "authors": info.Authors,
 				"files": info.Files, "anonymized": info.Anonymized, "steps": info.Steps,
 				"frames": info.Frames, "fps": info.FPS,
@@ -91,8 +119,10 @@ func main() {
 			}
 			return out
 		}),
-		// configure({style, scenery, hud}) -> {steps, style} or {error}; a
-		// missing style keeps the one on show.
+		// configure({style, scenery, hud, highlight}) -> {steps, style, notice} or
+		// {error}; a missing style keeps the one on show, a missing highlight
+		// turns it off. notice is a message when the highlight name is unknown:
+		// the highlight is then off and the rest is applied.
 		"configure": fn(func(a []js.Value) any {
 			if player == nil || len(a) < 1 || a[0].Type() != js.TypeObject {
 				return errMsg("no history is loaded")
@@ -103,11 +133,11 @@ func main() {
 				}
 				return ""
 			}
-			steps, err := player.Configure(str("style"), str("scenery"), str("hud"))
+			steps, notice, err := player.Configure(str("style"), str("scenery"), str("hud"), str("highlight"))
 			if err != nil {
 				return fail(err)
 			}
-			return map[string]any{"steps": steps, "style": player.Style()}
+			return map[string]any{"steps": steps, "style": player.Style(), "notice": notice}
 		}),
 		// styles() -> [name]: the styles the page may offer, the default first.
 		"styles": fn(func([]js.Value) any {

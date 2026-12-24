@@ -151,3 +151,22 @@ test('text and controls have enough contrast, in the dark and the light scheme',
     need('line', 'panel', 1.2, 'the border against the panel'); // decoration only
   }
 });
+
+// ---- the link parameters of the filters and the highlight ------------------------------
+
+test('what a link says about filters and the highlight reaches the page only as text', () => {
+  const player = read('player.js');
+  // The messages have a place that is announced, and a way to be dismissed.
+  assert.match(html, /<div id="notice" role="status" aria-live="polite" hidden>/);
+  assert.match(html, /<button[^>]*id="notice-close"[^>]*aria-label="[^"]+"/);
+  // Each message is a paragraph whose text is set with textContent, from a list of strings.
+  const fn = player.match(/function showNotices\(list\) \{[\s\S]*?\n\}\n/)[0];
+  assert.match(fn, /createElement\('p'\)/);
+  assert.match(fn, /line\.textContent = text;/);
+  assert.ok(!/innerHTML|insertAdjacent|outerHTML/.test(fn));
+  // The patterns and the name go to the program as values, not into the page.
+  assert.match(player, /exclude: params\.exclude, only: params\.only, highlight: params\.highlight/);
+  assert.match(player, /showNotices\(\[\.\.\.params\.warnings, \.\.\.info\.notices\]\)|start\(info, \[\.\.\.params\.warnings, \.\.\.info\.notices\]\)/);
+  // They are not written back into the address: the address keeps what the visitor typed.
+  assert.ok(!/searchParams\.set\('(exclude|only|highlight)'/.test(player));
+});
