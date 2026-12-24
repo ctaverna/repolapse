@@ -7,6 +7,15 @@ import (
 	"github.com/ctaverna/repolapse/internal/cell"
 )
 
+// refFPS is the frame rate the speeds of the scenery were tuned at.
+const refFPS = 12
+
+// clock is the frame number as it would be at refFPS frames a second, so that
+// the stars, clouds and what falls move at the same speed at any frame rate.
+func (c *City) clock(frame int) float64 {
+	return float64(frame) * refFPS / float64(max(1, c.fps))
+}
+
 // Render draws the city as it is now. It only reads: everything that moves
 // was moved by Update, and what depends on the frame number alone (the
 // twinkling of the stars, the cars on the street) is a function of it. The
@@ -19,8 +28,15 @@ func (c *City) Render(frame int) *cell.Grid {
 	}
 	c.drawSky(g, frame)
 	c.drawSun(g)
+	if c.scenes.Has(Weather) {
+		c.drawClouds(g, frame)
+	}
 	c.drawZoomCue(g, frame)
 	c.drawBuildings(g, frame)
+	c.drawAvenue(g)
+	if c.scenes.Has(Weather) {
+		c.drawParticles(g, frame)
+	}
 	c.drawGround(g, frame)
 	c.drawHUD(g, frame)
 	return g
@@ -36,16 +52,16 @@ var (
 	moonColor   = cell.RGB{R: 235, G: 235, B: 215}
 	sunLow      = cell.RGB{R: 255, G: 140, B: 60}
 	sunHigh     = cell.RGB{R: 255, G: 236, B: 150}
-	carColors   = []cell.RGB{{R: 200, G: 60, B: 50}, {R: 230, G: 230, B: 225}, {R: 60, G: 110, B: 190}, {R: 230, G: 180, B: 40}, {R: 70, G: 70, B: 80}, {R: 120, G: 160, B: 120}}
 	skyCurve    = 1.6  // the horizon colour takes over faster near the ground
 	starMinimum = 0.25 // a star dimmer than this is not drawn
 )
 
 // Scenery is what the picture has besides the buildings, and does not change:
-// stars and cars, from a generator with a fixed seed.
+// stars, from a generator with a fixed seed.
 type scenery struct {
-	stars []star
-	cars  []car
+	stars     []star
+	particles []particle
+	clouds    []cloud
 }
 
 type star struct {
@@ -54,15 +70,8 @@ type star struct {
 	shine float64 // 0..1: how bright, and so how big
 }
 
-type car struct {
-	start float64 // 0..1 along the street
-	speed float64 // columns per frame; negative drives left
-	color cell.RGB
-}
-
 const (
 	starCount = 260
-	carCount  = 5
 	sceneSeed = 7
 )
 
@@ -72,13 +81,8 @@ func newScenery() scenery {
 	for i := 0; i < starCount; i++ {
 		s.stars = append(s.stars, star{rng.Float64(), rng.Float64(), rng.Float64() * 2 * math.Pi, rng.Float64()})
 	}
-	for i := 0; i < carCount; i++ {
-		speed := 0.25 + rng.Float64()*0.35
-		if rng.IntN(2) == 0 {
-			speed = -speed
-		}
-		s.cars = append(s.cars, car{rng.Float64(), speed, carColors[i%len(carColors)]})
-	}
+	s.particles = newParticles(rng)
+	s.clouds = newClouds(rng)
 	return s
 }
 
@@ -98,7 +102,7 @@ func (c *City) drawSky(g *cell.Grid, frame int) {
 	for _, s := range c.scenery.stars {
 		x := int(s.x * float64(g.W))
 		y := int(s.y * s.y * float64(max(rows-2, 0)))
-		twinkle := 0.5 + 0.5*math.Sin(float64(frame)*0.3+s.phase)
+		twinkle := 0.5 + 0.5*math.Sin(c.clock(frame)*0.3+s.phase)
 		k := night * (0.45 + 0.55*twinkle) * (0.5 + s.shine*0.5)
 		if k < starMinimum {
 			continue
@@ -151,26 +155,28 @@ func (c *City) drawSun(g *cell.Grid) {
 func (c *City) drawGround(g *cell.Grid, frame int) {
 	l := c.layout
 	w := g.W
-	g.Fill(0, l.Ground, w, 1, asphalt)
+	if !c.scenes.Has(Traffic) && !l.Legacy {
+		// No traffic: no street, only a thin pavement along the towers.
+		day := 0.35 + 0.65*c.Daylight()
+		g.Fill(0, l.Ground, w, l.Street, cell.Lerp(nightPavement, pavement, day))
+		for r := 0; r < l.LabelRows; r++ {
+			g.Fill(0, l.Ground+l.Street+r, w, 1, labelStrip)
+		}
+		return
+	}
+	g.Fill(0, l.Ground, w, l.Street, asphalt)
 	for x := 0; x < w; x++ {
 		if (x/3)%2 == 0 {
-			g.Put(x, l.Ground, '─', lane, nil)
+			// With two lanes the dashes are the low edge of the upper one.
+			if l.Street == 1 {
+				g.Put(x, l.Ground, '─', lane, nil)
+			} else {
+				g.Put(x, l.Ground, '▁', lane, nil)
+			}
 		}
 	}
-	span := float64(w + 6)
-	night := c.Daylight() < 0.5
-	for _, car := range c.scenery.cars {
-		x := int(math.Mod(math.Mod(car.start*span+car.speed*float64(frame), span)+span, span)) - 3
-		body, front := "▄▄▖", x+3
-		if car.speed < 0 {
-			body, front = "▗▄▄", x-1
-		}
-		g.Text(x, l.Ground, body, car.color, nil)
-		if night {
-			g.Put(front, l.Ground, '·', headlight, nil)
-		}
-	}
+	c.drawTraffic(g, frame)
 	for r := 0; r < l.LabelRows; r++ {
-		g.Fill(0, l.Ground+1+r, w, 1, labelStrip)
+		g.Fill(0, l.Ground+l.Street+r, w, 1, labelStrip)
 	}
 }

@@ -183,24 +183,36 @@ type City struct {
 	lastScale int // the scale at the end of the previous frame
 
 	// Placement (see placement.go).
-	layout  Layout
-	slot    float64 // width of the slot each building gets, in columns
-	slotSet bool
+	layout    Layout
+	rawLayout Layout // as given, before the scenery took the avenue away
+	scenes    Scenery
+	hud       HUD
+	calData   *calData
+	cal       *calYear
+	calFar    int     // frames in a row in which the last commit was of another year
+	slot      float64 // width of the slot each building gets, in columns
+	slotSet   bool
 
 	// The sky and the commit on show (see sky.go).
 	sky      sky
+	season   seasonState
 	featured int // index of the commit on show, or -1
 
 	colors map[string]cell.RGB // author colours
 
-	scenery scenery // stars and cars: fixed, read by Render
-	name    string  // the repository's name, for the header
+	scenery scenery // stars: fixed, read by Render
+	traffic []vehicle
+	name    string // the repository's name, for the header
 }
 
 // New creates a city that replays h. schedule says, for every frame, how
 // many commits are applied by then (see Schedule). fps sets how long
 // constructions and demolitions last.
 func New(p *plan.Plan, h *history.History, schedule []int, fps int) *City {
+	dates := make([]string, len(h.Commits))
+	for i := range h.Commits {
+		dates[i] = h.Commits[i].Date
+	}
 	c := &City{
 		plan:        p,
 		commits:     h.Commits,
@@ -213,11 +225,15 @@ func New(p *plan.Plan, h *history.History, schedule []int, fps int) *City {
 		fadeFrames:  max(minFadeFrames, framesFor(fadeSeconds, fps)),
 		maxFloors:   PlainLayout.MaxFloors,
 		layout:      PlainLayout,
+		rawLayout:   PlainLayout,
+		scenes:      AllScenery,
+		hud:         DefaultHUD,
 		featured:    -1,
 		scale:       initialScale,
 		target:      initialScale,
 		colors:      authorColors(h.Commits),
 		scenery:     newScenery(),
+		calData:     newCalData(dates),
 	}
 	for i := 0; i < p.Len(); i++ {
 		c.buildings = append(c.buildings, &Building{
@@ -259,7 +275,10 @@ func (c *City) Update(frame int) {
 	before := c.applied
 	c.applyUntil(c.due(frame), frame)
 	c.updateScale(frame)
+	c.moveTraffic(frame)
 	c.updateSky(before, c.applied, frame >= len(c.schedule))
+	c.updateSeason()
+	c.updateCalendar()
 	c.placeBuildings(frame)
 }
 
@@ -298,6 +317,7 @@ func (c *City) applyUntil(idx, frame int) {
 		c.applied++
 		c.counts[cm.Author]++
 		col := c.Color(cm.Author)
+		c.spawnVehicle(cm, frame)
 		for _, ch := range cm.Changes {
 			b := c.buildings[c.plan.Lookup(ch.Path)]
 			key := crc32.ChecksumIEEE([]byte(ch.Path))

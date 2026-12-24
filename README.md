@@ -3,22 +3,22 @@
 [![CI](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml/badge.svg)](https://github.com/ctaverna/repolapse/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Replay the history of any Git repository as a city skyline, in your terminal.
+Replay the history of any Git repository in your terminal: as a city skyline, a treemap or
+colonies in a petri dish.
 
-![Forty years of Go in eight seconds: the city grows from a single building site in 1972 to a skyline in 2012, while the camera pulls back](docs/go-1972-2012.gif)
+![Bitcoin from 2009 to 2012 replayed three times: as a city skyline, as a treemap and as colonies in a petri dish](docs/three-views.gif)
 
-Every directory is a building. As the commits play, buildings rise, windows light up in the
-colour of whoever is working there, new districts go up under scaffolding, and the camera pulls
-back as the city outgrows the screen. No browser, no server: one binary, reading `git log`.
+The commits play in order and the project grows on screen: files appear, change and go quiet, and
+every author has a colour. Choose how to draw it with `--style`: a **skyline**, where directories
+are buildings that rise floor by floor; a **treemap**, where files are tiles on a map; or a
+**petri** dish, where groups of files are colonies that grow and drift. One binary, reading
+`git log`; no server. A history can also be shared as a file and played in the browser (see below).
 
-*Above: the history of Go, from Brian Kernighan's "hello, world" (dated 1972) to Go 1.0 (March
-2012), in about eight seconds. A normal replay lasts 60 seconds.*
+*Above: the first years of Bitcoin, from 2009 to 2012, in each view, five seconds each. A normal
+replay lasts 60 seconds.*
 
-Three histories, three very different cities (shown small; each runs 10 to 12 seconds):
-
-| Go, forty years | Git, four months | Redis, two years |
-|---|---|---|
-| ![Go from 1972 to 2012: a huge skyline](docs/mini-go.gif) | ![Git in 2005: a fast start, then a hand-over](docs/mini-git.gif) | ![Redis in 2009 and 2010: a small, young town](docs/mini-redis.gif) |
+More histories, each with a note on what to watch, are in the
+[gallery](https://ctaverna.github.io/projects/repolapse/gallery/?utm_source=github).
 
 ## Install
 
@@ -83,6 +83,16 @@ repolapse cpython --until 2000-01-01T00:00:00     # Guido van Rossum in the 1990
 repolapse sqlite --until 2010-01-01T00:00:00      # D. Richard Hipp's first decade
 ```
 
+You can also give the address of a public repository, with no clone of your own:
+
+```bash
+repolapse https://github.com/golang/go --until 2012-03-29T00:00:00
+```
+
+repolapse clones it into a temporary folder, without file contents, and removes the folder when it
+ends. Only `https://` addresses of public repositories are accepted. Nothing is ever asked for a
+password, and an address with a user name or a token in it is refused.
+
 Give dates with a time, as above. `git log --until 2012-03-28` means "28 March at the current time
 of day", so a date-only window can give a different number of commits depending on when you run it.
 
@@ -92,17 +102,34 @@ of day", so a date-only window can give a different number of commits depending 
 repolapse [options] REPO
 ```
 
+`REPO` is a local folder, the `https://` address of a public repository, or a history file made by
+`repolapse export` (see below).
+
 | Option | Default | What it does |
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
 | `--duration SECONDS` | 60 | length of the replay |
-| `--fps N` | 12 | frames per second |
+| `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
+| `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
+| `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
+| `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
+
+The panels are the header on top (name, date, counts), the billboard of the busiest authors, the
+calendar of the year, the ticker on the last row (the commit on show) and the summary while the
+last picture is held. The scenery is what each style draws to look alive, and can be left out:
+
+| Style | `--scenery` names |
+|---|---|
+| `skyline` | `trees` (the avenue), `weather` (rain, leaves, snow, clouds), `traffic` (the cars) |
+| `treemap` | `gaps` (the space between tiles; only while tiles are 3 pixels or more, so early on and in small histories), `flash` (a tile lights up when its file changes), `fade` (an untouched tile turns grey with time) |
+| `petri` | `motion` (the forces and the current), `life` (wobbling edges, specks around busy colonies, the breathing rim), `flash`, `fade` |
 | `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
+| `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
 | `--version` | | print the version |
 
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
-whatever way the program ends. If you resize the window, the city adjusts and the replay goes on.
+whatever way the program ends. If you resize the window, the picture adjusts and the replay goes on.
 
 ### One frame
 
@@ -128,11 +155,53 @@ replay.
 repolapse stats --since 2010-01-01T00:00:00 --until 2012-03-29T00:00:00 go
 ```
 
+### Export a history
+
+`repolapse export` writes a history as a JSON file, which every command above then accepts in place
+of a repository. The file is small (Go, 69,000 commits, is 4.5 MB compressed) and holds no email
+addresses, no full hashes and no local path.
+
+```bash
+repolapse export -o go.json.gz https://github.com/golang/go
+repolapse go.json.gz                                   # replay it, no Git needed
+repolapse export --anonymize -o shape.json.gz my-repo  # share the shape, not the names
+```
+
+A name ending in `.gz` is compressed. `--anonymize` replaces author names, directory and file names
+and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the picture keeps its shape, but
+its colours change, because they come from the names. Without it, names and paths are written as they
+are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
+described in [`docs/history-format.md`](docs/history-format.md).
+
+### In the browser
+
+A history file plays in a web page too, with the same picture: the program is compiled to
+WebAssembly and runs in your browser, so a file never leaves your machine unless you put it online.
+The player is at <https://ctaverna.github.io/repolapse/play/>. Choose a file, or drop one on the
+page, or give the address of one that is online:
+
+```
+https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
+```
+
+[`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
+`loop`, `embed`), how to put a player in another page, and how to build it.
+
 ## What you see
 
-How to read the picture, in one line each: a building is a directory, a floor is a number of files
-(the ruler beside the city says how many), a lit window is a commit, and its colour is the author's
-colour on the billboard.
+The three views draw the same data with the same colours: every author has one, and it is the
+colour on the board of busiest authors. The panels are the same in every view (see `--hud`):
+
+- **The panels.** The header shows the repository, the commit count, the date, the clock and the
+  number of files; a board lists the busiest authors; a calendar shows the days of the year with
+  commits; the ticker at the bottom shows the commit on show. Every commit is applied exactly once, and long silences in a history get a little extra
+  screen time, so that early, sparse years stay readable.
+
+### Skyline
+
+The default view. How to read it, in one line each: a building is a directory, a floor is a number
+of files (the ruler beside the city says how many), a lit window is a commit, and its colour is the
+author's colour.
 
 - **The city.** Every directory is a building. A big directory is split into its subdirectories;
   small ones share a building, so there are about twenty in all (twelve to thirty for unusual
@@ -148,11 +217,40 @@ colour on the billboard.
   scaffolding (and a crane, where there is room); buildings that empty out come down in rubble.
 - **The sky.** It runs through day and night as the replay goes, following the times of day of the
   commits loosely and smoothed so that it never flashes. It is scenery, not data: the real date
-  and time of the commit on show are in the header.
-- **The text.** The header shows the repository, the commit count, the date, the clock and the
-  number of files and buildings; a billboard lists the ten busiest authors; the ticker at the
-  bottom shows the commit on show. Every commit is applied exactly once, and long silences in a
-  history get a little extra screen time, so that early, sparse years stay readable.
+  and time of the commit on show are in the header, with the number of buildings.
+
+### Treemap and petri
+
+`--style treemap` and `--style petri` show the same history as a map. The groups of files are the
+same as the city's buildings; each is a territory, with its name and its number of files written
+on it, and each file is a tile in the colour of the author who touched it last. A tile flashes when
+its file is added or changed, turns dark red for a moment when it is deleted, and turns grey as
+time passes without anyone touching it (mostly grey after a year), so what is still worked on
+stands out.
+
+- **Treemap.** Each territory is a rectangle of tiles, laid out in a fixed order so that none jumps
+  to the other side of the map. The map starts small in the middle and grows; when it would no
+  longer fit, the tiles get smaller (4×4 pixels, then 3×3, 2×2, 2×1, 1×1, then a pixel for several
+  files) and the map shrinks and grows again. The label bar of a busy territory takes the colour
+  of its busiest recent author.
+- **Petri.** Each territory is a colony of bacteria in a round dish. It grows from a fixed seed
+  into an irregular patch: a new file takes the free place next to its colony nearest the seed,
+  bent by a noise, so the patch grows in lobes. Two colonies never touch. Colonies whose files
+  change in the same commits pull each other and drift together, so the parts of the code that
+  are tied end up side by side; the others push each other away, so when work moves on,
+  colonies part again. Busy colonies gather around the centre of the work; quiet ones are
+  pushed out to the edges. A slow current turns the dish and eddies wander over it, so it never
+  settles. Colonies glide, and the view pulls back smoothly as they spread. A busy colony has a
+  bright rim that breathes, wobbling edges, and specks of its colour around it. A small colony
+  has its label beside it.
+
+How busy a territory is (its vitality) counts the changes to its files, halved every 30 days of
+history.
+
+```bash
+repolapse --style treemap go
+repolapse --style petri --hud header,ticker --scenery motion,fade go.json.gz
+```
 
 [`docs/algorithms.md`](docs/algorithms.md) explains how all of this is computed.
 
@@ -190,11 +288,21 @@ Each frame has one `BUILDING` line per standing building and up to ten `AUTHOR` 
 last frame come `SUMMARY`, every author, and `TOTAL files=... commits=...`. The geometry is fixed
 at 120×40, which decides how many floors fit.
 
+With `--style treemap` or `--style petri`, `SCALE` and `BUILDING` are replaced by:
+
+```
+TILE <scale>
+TERRITORY <name>\t<files>\t<vitality>
+```
+
+`<scale>` is the size of a tile in pixels (`4x4`, `2x1`), or `1/N` when a pixel stands for N files;
+in a petri dish it is the pixels a file takes a side, such as `1.38`. `<vitality>` goes from 0 to 100.
+
 ## Where it comes from
 
 repolapse started as a benchmark. I asked five open-weight models on Amazon Bedrock to write this
 program from the same brief, with one round of code review, and wrote about it in
-[*"Amazon Ergo vs 4 open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/).
+[*"Amazon Ergo vs 4 open-weight rivals: watch them build a city from git logs"*](https://ctaverna.github.io/ergo-skyline/?utm_source=github).
 The brief, the reviews, the harness and every model's program are in
 [repolapse-lab](https://github.com/ctaverna/repolapse-lab/tree/2026-12-ergo-open-weight/benchmarks/2026-12-ergo-open-weight).
 

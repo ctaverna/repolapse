@@ -11,6 +11,11 @@ git ──► history.Load ──► plan.Build ──► skyline.City ──►
                                          scale
 ```
 
+The history can also come from an `https://` address (`source.Open` clones it into a temporary
+folder first, then reads it the same way) or from a history file written by `repolapse export`
+(`histfile.Decode`, which gives the same `history.History` without Git). Everything after the
+history is the same for the three. See [`history-format.md`](history-format.md).
+
 ## 1. Reading the history (`internal/history`)
 
 - One `git log` gives the commits in replay order (oldest first), with author, date and
@@ -201,6 +206,44 @@ same state and frame always give the same picture, and drawing a frame or not ch
   terminal processing and put back afterwards.
 - **End.** After leaving the alternate screen, a finished replay prints one line: repository,
   commits, authors, files and buildings.
+
+## 9. The territory map (`internal/scene/territory`)
+
+`--style treemap` and `--style petri` are one scene with two shapes. Both use the plan of step 2
+and the schedule of step 3; `replay.Look` chooses the scene, and every caller (the player, the
+snapshot, the web player, the plain output) sees only the `scene.Scene` interface.
+
+- **Tiles.** Each file is a tile with its author, the day and commit of its last touch, and the
+  frame of that touch for the flash. A deleted file's tile stays for 0.4 seconds, dark red.
+- **Vitality.** Every touch adds one to its territory; the value is halved every 30 days of
+  history (by commit dates, so it means the same at any replay speed). Full vitality is the 95th
+  percentile of the values of the whole history, sampled once before the replay.
+- **Treemap.** The territories with files are cut out of the map by an ordered binary split, by
+  the area each needs at the current tile size. A cut never leaves a side thinner than one tile
+  with its edge. The tile size is a level that only grows; it grows when the map would take over
+  90% of the screen or a territory has fewer places than files. The size of the map eases toward
+  1.2 times what it needs.
+- **Petri.** Files live on a plane of sites (3 for each of the most files at once). Each
+  territory's seed is fixed before the replay, from its mean size. A new file takes the site of a
+  file of its colony deleted a moment ago, or the free site next to the colony with the lowest
+  score: distance from the seed bent by a smooth noise, plus a fine noise. A site next to another
+  colony is never free. The view fits the box of the living sites at any scale up to 4 pixels a
+  site, and the scale only shrinks. The ripple and the halo are drawing only, from a noise of
+  space and time.
+- **Attraction.** Each commit of 2 to 8 territories ties them, and ties are halved every 60
+  days. Every 0.2 seconds a colony moves one site along the sum of its forces: its strong ties
+  pull it, every near colony pushes it away (less the more they are tied, more when both are
+  quiet), the centre of the work (weighted by vitality) draws busy colonies and sends quiet ones
+  away, and a noise makes busy colonies wander. It keeps 3 empty sites from the others, and
+  slides sideways when blocked.
+- **Dish and current.** Only the ellipse inside the plane is used, and colonies near its edge are
+  drawn back. The dish turns slowly one way and the other, and two eddies wander over it, turning
+  and breathing, so the map never settles. After a move a colony glides to its new place.
+- **Panels and scenery.** The panels are the same for every style (`scene.Panels`: header,
+  board, calendar, ticker, summary); the calendar and the billboard are the city's own code
+  (`skyline.CalendarPanel`, `skyline.DrawBoard`). The scenery is each style's own
+  (`territory.Scenery`: gaps, flash and fade for the treemap; motion, life, flash and fade for
+  the petri dish), parsed by the same `scene.ParseList`.
 
 ## Known limits
 

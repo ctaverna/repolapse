@@ -2,19 +2,17 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/out/term"
-	"github.com/ctaverna/repolapse/internal/plan"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/source"
 )
 
 const defaultSize = "120x40"
@@ -24,14 +22,15 @@ const defaultSize = "120x40"
 func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse snapshot", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	since := fs.String("since", "", "first commit date to replay (passed to git log)")
-	until := fs.String("until", "", "last commit date to replay (passed to git log)")
+	since, until := dateFlags(fs, "replay")
 	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	styleFlag, sceneryFlag, hudFlag := lookFlags(fs)
 	frame := fs.Int("frame", 0, "the frame to show, from 1")
 	at := fs.String("at", "", "show the first frame at or after this `date` (YYYY-MM-DD)")
+	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	summary := fs.Bool("summary", false, "show the picture that stays at the end, with the summary")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse snapshot [options] (--frame N | --at DATE) REPO\n")
@@ -54,24 +53,29 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
+	look, err := replay.ParseLook(*styleFlag, *sceneryFlag, *hudFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	if *summary {
+		look = look.WithSummary()
+	}
 	mode, err := term.ParseMode(*color, os.Getenv, isTerminal(stdout))
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
 
-	hist, err := history.Load(context.Background(), rest[0], history.Options{Since: *since, Until: *until})
+	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout})
 	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		if errors.Is(err, history.ErrGitNotFound) {
-			return 127
-		}
-		return 1
+		return loadFailed(stderr, err)
 	}
-	frames := frameCount(*duration, *fps)
-	city := skyline.New(plan.Build(hist, 0), hist, skyline.Schedule(hist.Commits, frames), *fps)
-	city.SetLayout(skyline.NewLayout(w, h))
-	city.SetName(repoName(rest[0]))
+	defer func() { _ = src.Close() }()
+	hist := src.History
+	frames := replay.FrameCount(*duration, *fps)
+	city := look.Build(hist, src.Meta.Name, frames, *fps)
+	city.SetSize(w, h)
 
 	target := *frame
 	if *summary {
@@ -126,13 +130,4 @@ func parseSize(s string) (w, h int, err error) {
 }
 
 // repoName is what the header calls a repository: the name of its folder.
-func repoName(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	if name := filepath.Base(abs); name != "" && name != "." && name != string(filepath.Separator) {
-		return name
-	}
-	return path
-}
+func repoName(path string) string { return source.DirName(path) }

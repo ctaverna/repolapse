@@ -40,9 +40,11 @@ const (
 	// newsSeconds is how long news of a building going up or coming down
 	// stays on screen.
 	newsSeconds = 2.5
-	// holdSeconds is how long the last frame stays, with the summary, when
-	// the player is done. The player and Render must agree on it.
-	holdSeconds = 3
+	// holdSeconds is how long the last frame stays when the player is done,
+	// and summaryHoldSeconds how long when the summary is on it, long enough
+	// to be read. The player and Render must agree on it.
+	holdSeconds        = 3
+	summaryHoldSeconds = 12
 )
 
 // Held reports whether a frame is one of the frames after the replay, which
@@ -50,20 +52,37 @@ const (
 func (c *City) Held(frame int) bool { return len(c.schedule) > 0 && frame > len(c.schedule) }
 
 // HoldFrames is the number of frames the last picture stays on screen.
-func (c *City) HoldFrames() int { return holdSeconds * c.fps }
+func (c *City) HoldFrames() int {
+	if c.hud.Has(Summary) {
+		return summaryHoldSeconds * c.fps
+	}
+	return holdSeconds * c.fps
+}
 
 // SetName tells the city what the repository is called, for the header and
 // the summary.
 func (c *City) SetName(name string) { c.name = name }
+
+// SetSize tells the city the size of the screen in cells.
+func (c *City) SetSize(w, h int) { c.SetLayout(NewLayout(w, h)) }
+
+// Summary is the line that says what the replay showed, for a history called
+// name: it is printed when the terminal replay ends, and read out by the web
+// player.
+func (c *City) Summary(name string) string {
+	return Clean(name) + ": " + group(c.Total()) + " commits, " + group(len(c.Authors(0))) +
+		" authors, " + group(c.FileCount()) + " files in " + fmt.Sprint(len(c.Standing())) + " buildings."
+}
 
 // drawHUD draws everything that is text: the header, the names under the
 // towers, the billboard, the ticker and, after the replay, the summary.
 func (c *City) drawHUD(g *cell.Grid, frame int) {
 	c.drawLabels(g, frame)
 	c.drawHeader(g, frame)
+	c.drawCalendar(g)
 	c.drawBoard(g)
 	c.drawTicker(g)
-	if c.Held(frame) {
+	if c.Held(frame) && c.hud.Has(Summary) {
 		c.drawSummary(g)
 	}
 }
@@ -166,12 +185,12 @@ func (c *City) drawLabels(g *cell.Grid, frame int) {
 	l := c.layout
 	placed, vis := c.placeLabels(g.W)
 	for _, p := range placed {
-		g.Text(p.X, l.Ground+1, p.Text, c.labelColor(p.Building, frame), nil)
+		g.Text(p.X, l.Ground+l.Street, p.Text, c.labelColor(p.Building, frame), nil)
 	}
 	if len(vis) == 0 || l.LabelRows < 2 {
 		return
 	}
-	y := l.Ground + 2
+	y := l.Ground + l.Street + 1
 	for i := 0; i < len(vis); {
 		j := i
 		for j+1 < len(vis) && vis[j+1].District == vis[i].District {
@@ -214,60 +233,6 @@ func (c *City) drawDistrict(g *cell.Grid, y int, bs []*Building, d string) {
 
 // ---- header ----------------------------------------------------------------
 
-// font is a 3 by 5 font for the large date.
-var font = map[rune][5]string{
-	'0': {"###", "#.#", "#.#", "#.#", "###"},
-	'1': {".#.", "##.", ".#.", ".#.", "###"},
-	'2': {"###", "..#", "###", "#..", "###"},
-	'3': {"###", "..#", ".##", "..#", "###"},
-	'4': {"#.#", "#.#", "###", "..#", "..#"},
-	'5': {"###", "#..", "###", "..#", "###"},
-	'6': {"###", "#..", "###", "#.#", "###"},
-	'7': {"###", "..#", "..#", ".#.", ".#."},
-	'8': {"###", "#.#", "###", "#.#", "###"},
-	'9': {"###", "#.#", "###", "..#", "###"},
-	'-': {"...", "...", "###", "...", "..."},
-	' ': {"...", "...", "...", "...", "..."},
-}
-
-// bigText writes s in the font: five rows tall, two columns a pixel, when
-// big; three rows tall, using half blocks, when not.
-func bigText(g *cell.Grid, x, y int, s string, col cell.RGB, big bool) {
-	for _, r := range s {
-		glyph, ok := font[r]
-		if !ok {
-			glyph = font[' ']
-		}
-		if big {
-			for row := 0; row < 5; row++ {
-				for cx := 0; cx < 3; cx++ {
-					if glyph[row][cx] == '#' {
-						g.Put(x+2*cx, y+row, '█', col, nil)
-						g.Put(x+2*cx+1, y+row, '█', col, nil)
-					}
-				}
-			}
-			x += 7
-			continue
-		}
-		for row := 0; row < 3; row++ {
-			for cx := 0; cx < 3; cx++ {
-				top := glyph[2*row][cx] == '#'
-				bottom := 2*row+1 < 5 && glyph[2*row+1][cx] == '#'
-				switch {
-				case top && bottom:
-					g.Put(x+cx, y+row, '█', col, nil)
-				case top:
-					g.Put(x+cx, y+row, '▀', col, nil)
-				case bottom:
-					g.Put(x+cx, y+row, '▄', col, nil)
-				}
-			}
-		}
-		x += 4
-	}
-}
-
 // glass darkens a rectangle and clears what was drawn in it (stars), so that
 // text on it reads the same against a night sky and a noon sky.
 func glass(g *cell.Grid, x0, y0, w, h int) {
@@ -282,13 +247,17 @@ func glass(g *cell.Grid, x0, y0, w, h int) {
 	}
 }
 
-// drawHeader writes the name of the repository, the commit count, the date
-// large, the clock and the size of the city. It never says anything about the
-// camera: the zoom is to be seen, not read.
+// drawHeader writes, on three rows: the name of the repository and the commit
+// count; the date, the clock and the size of the city; and the news. It never
+// says anything about the camera: the zoom is to be seen, not read.
 func (c *City) drawHeader(g *cell.Grid, frame int) {
-	l := c.layout
-	pw := max(20, min(g.W-c.boardWidth(g)-3, 76))
-	glass(g, 0, 0, pw, l.TopArea+1)
+	if c.layout.Header == 0 && !c.layout.Legacy {
+		return
+	}
+	pw := max(20, min(g.W-c.rightWidth(g)-3, 76))
+	if c.layout.Header > 1 {
+		glass(g, 0, 0, pw, c.layout.Header)
+	}
 
 	cur := c.Featured()
 	n := 0
@@ -298,24 +267,30 @@ func (c *City) drawHeader(g *cell.Grid, frame int) {
 	x := g.Text(2, 0, "repolapse", accent, nil)
 	x = g.Text(x, 0, " · "+clean(c.name), ink, nil)
 	g.Text(x+2, 0, fmt.Sprintf("commit %s/%s", group(n), group(c.Total())), dimInk, nil)
+	if c.layout.Header == 1 {
+		return
+	}
 
 	date := "----------"
 	if cur != nil {
 		date = cur.Date
 	}
-	bigText(g, 2, 1, date, ink, l.Big)
-
-	y := 1 + 5
-	if !l.Big {
-		y = 1 + 3
-	}
+	x = g.Text(2, 1, date, white, nil)
 	if cur != nil {
-		clock := fmt.Sprintf("%s %02d:%02d %s", weekday(cur.Date), int(cur.Hour), int(math.Round((cur.Hour-math.Floor(cur.Hour))*60))%60, cur.TZ)
-		x = g.Text(2, y, strings.TrimSpace(clock), dimInk, nil)
+		clock := fmt.Sprintf("%s · %s %02d:%02d %s", month(cur.Date), weekday(cur.Date), int(cur.Hour), int(math.Round((cur.Hour-math.Floor(cur.Hour))*60))%60, cur.TZ)
+		x = g.Text(x+2, 1, strings.TrimSpace(clock), dimInk, nil)
 	}
-	g.Text(x+3, y, fit(fmt.Sprintf("%s files · %d buildings", group(c.FileCount()), len(c.Standing())), max(0, pw-x-5)), dimInk, nil)
+	g.Text(x+3, 1, fit(fmt.Sprintf("%s files · %d buildings", group(c.FileCount()), len(c.Standing())), max(0, pw-x-5)), dimInk, nil)
 
 	c.drawNews(g, frame, pw)
+}
+
+// month is the name of the month of a date such as "2005-06-15".
+func month(date string) string {
+	if t, err := time.Parse("2006-01-02", date); err == nil {
+		return t.Month().String()
+	}
+	return ""
 }
 
 func weekday(date string) string {
@@ -345,7 +320,7 @@ func (c *City) drawNews(g *cell.Grid, frame, pw int) {
 			downs = append(downs, name)
 		}
 	}
-	y, x, maxX := c.layout.TopArea, 2, pw-2
+	y, x, maxX := c.layout.Header-1, 2, pw-2
 	part := func(x int, sym, verb string, names []string, col cell.RGB) int {
 		names = oldestFirstUnique(names)
 		if len(names) == 0 || maxX-x < 14 {
@@ -377,6 +352,18 @@ func oldestFirstUnique(in []string) []string {
 
 // ---- billboard -------------------------------------------------------------
 
+// rightWidth is the width of what stands at the top right, beside the header:
+// the billboard, or the calendar when it has taken its place.
+func (c *City) rightWidth(g *cell.Grid) int {
+	if bw := c.boardWidth(g); bw > 0 {
+		return bw
+	}
+	if l := c.layout; l.Calendar != CalNone && l.CalRight {
+		return l.CalBW + 1
+	}
+	return 0
+}
+
 // boardWidth is the width of the billboard, or 0 when the screen is too
 // narrow to have one.
 func (c *City) boardWidth(g *cell.Grid) int {
@@ -389,30 +376,37 @@ func (c *City) boardWidth(g *cell.Grid) int {
 // drawBoard lists the busiest authors, and the author of the commit on show
 // even when not among them.
 func (c *City) drawBoard(g *cell.Grid) {
-	l := c.layout
-	n := l.BoardN
 	bw := c.boardWidth(g)
 	if bw == 0 {
 		return
 	}
-	x0 := g.W - bw - 1
-	g.Fill(x0, 0, bw, n+2, boardPanel)
-	g.Text(x0, 0, "┌"+strings.Repeat("─", bw-2)+"┐", boardEdge, nil)
-	g.Text(x0+2, 0, " TOP BUILDERS ", accent, nil)
-	for r := 1; r <= n; r++ {
-		g.Put(x0, r, '│', boardEdge, nil)
-		g.Put(x0+bw-1, r, '│', boardEdge, nil)
-	}
-	g.Text(x0, n+1, "└"+strings.Repeat("─", bw-2)+"┘", boardEdge, nil)
-
 	cur := ""
 	if f := c.Featured(); f != nil {
 		cur = f.Author
 	}
+	DrawBoard(g, g.W-bw-1, 0, c.layout.BoardN, bw, "TOP BUILDERS", c.Authors(c.layout.BoardN), c.Color, cur, c.counts[cur])
+}
+
+// DrawBoard draws a billboard of authors at x0, y0: bw columns, n rows of
+// authors in a frame with a title. The author cur, if any, is marked; when
+// cur is not among them, a row under the frame names them with their count.
+func DrawBoard(g *cell.Grid, x0, y0, n, bw int, title string, authors []Author, color func(string) cell.RGB, cur string, curCommits int) {
+	g.Fill(x0, y0, bw, n+2, boardPanel)
+	g.Text(x0, y0, "┌"+strings.Repeat("─", bw-2)+"┐", boardEdge, nil)
+	g.Text(x0+2, y0, " "+title+" ", accent, nil)
+	for r := 1; r <= n; r++ {
+		g.Put(x0, y0+r, '│', boardEdge, nil)
+		g.Put(x0+bw-1, y0+r, '│', boardEdge, nil)
+	}
+	g.Text(x0, y0+n+1, "└"+strings.Repeat("─", bw-2)+"┘", boardEdge, nil)
+
 	shown := false
-	for i, a := range c.Authors(n) {
-		y := 1 + i
-		col := c.Color(a.Name)
+	for i, a := range authors {
+		if i >= n {
+			break
+		}
+		y := y0 + 1 + i
+		col := color(a.Name)
 		num := group(a.Commits)
 		nameW := bw - 7 - len(num)
 		if a.Name == cur {
@@ -429,9 +423,9 @@ func (c *City) drawBoard(g *cell.Grid) {
 		}
 	}
 	if cur != "" && !shown {
-		g.Fill(x0, n+2, bw, 1, boardPanel)
-		s := fmt.Sprintf("▶ %s (%s)", clean(cur), group(c.counts[cur]))
-		g.Text(x0+1, n+2, fit(s, bw-2), c.Color(cur), nil)
+		g.Fill(x0, y0+n+2, bw, 1, boardPanel)
+		s := fmt.Sprintf("▶ %s (%s)", clean(cur), group(curCommits))
+		g.Text(x0+1, y0+n+2, fit(s, bw-2), color(cur), nil)
 	}
 }
 
@@ -440,6 +434,9 @@ func (c *City) drawBoard(g *cell.Grid) {
 // drawTicker writes the commit on show on the last row.
 func (c *City) drawTicker(g *cell.Grid) {
 	y := c.layout.Ticker
+	if y < 0 {
+		return
+	}
 	g.Fill(0, y, g.W, 1, tickerBG)
 	cur := c.Featured()
 	if cur == nil {

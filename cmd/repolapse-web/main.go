@@ -1,0 +1,162 @@
+//go:build js && wasm
+
+// Command repolapse-web is the program of the web player, compiled to
+// WebAssembly. It puts one object, repolapse, in the page; the work is done
+// by internal/webapi.
+package main
+
+import (
+	"syscall/js"
+
+	"github.com/ctaverna/repolapse/internal/webapi"
+)
+
+// version is set by the build (scripts/build-web.sh).
+var version = "dev"
+
+var player *webapi.Player
+
+func fail(err error) any { return map[string]any{"error": err.Error()} }
+
+func errMsg(s string) any { return map[string]any{"error": s} }
+
+func fn(f func(args []js.Value) any) js.Func {
+	return js.FuncOf(func(_ js.Value, args []js.Value) (out any) {
+		defer func() {
+			if v := recover(); v != nil {
+				out = errMsg("internal error")
+			}
+		}()
+		return f(args)
+	})
+}
+
+func main() {
+	api := map[string]any{
+		// load(bytes, {duration, fps, scenery, hud}) -> {name, url, commits, authors, files, anonymized, steps, frames, fps}
+		"load": fn(func(a []js.Value) any {
+			if len(a) < 1 || a[0].Type() != js.TypeObject {
+				return errMsg("load needs the bytes of the file")
+			}
+			data := make([]byte, a[0].Get("length").Int())
+			js.CopyBytesToGo(data, a[0])
+			var o webapi.Options
+			if len(a) > 1 && a[1].Type() == js.TypeObject {
+				if v := a[1].Get("duration"); v.Type() == js.TypeNumber {
+					o.Duration = v.Float()
+				}
+				if v := a[1].Get("fps"); v.Type() == js.TypeNumber {
+					o.FPS = v.Int()
+				}
+				if v := a[1].Get("style"); v.Type() == js.TypeString {
+					o.Style = v.String()
+				}
+				if v := a[1].Get("scenery"); v.Type() == js.TypeString {
+					o.Scenery = v.String()
+				}
+				if v := a[1].Get("hud"); v.Type() == js.TypeString {
+					o.HUD = v.String()
+				}
+			}
+			p, info, err := webapi.LoadWith(data, o)
+			if err != nil {
+				return fail(err)
+			}
+			player = p
+			return map[string]any{
+				"style": info.Style, "name": info.Name, "url": info.URL, "commits": info.Commits, "authors": info.Authors,
+				"files": info.Files, "anonymized": info.Anonymized, "steps": info.Steps,
+				"frames": info.Frames, "fps": info.FPS,
+			}
+		}),
+		// switches(style) -> [{group, id, label, default}] or {error}: the choices
+		// the page may offer for a style; the panel is built from them.
+		"switches": fn(func(a []js.Value) any {
+			style := ""
+			if len(a) > 0 && a[0].Type() == js.TypeString {
+				style = a[0].String()
+			}
+			list, err := webapi.Switches(style)
+			if err != nil {
+				return fail(err)
+			}
+			out := js.Global().Get("Array").New()
+			for _, s := range list {
+				item := js.Global().Get("Object").New()
+				item.Set("group", s.Group)
+				item.Set("id", s.ID)
+				item.Set("label", s.Label)
+				item.Set("default", s.Default)
+				out.Call("push", item)
+			}
+			return out
+		}),
+		// configure({style, scenery, hud}) -> {steps, style} or {error}; a
+		// missing style keeps the one on show.
+		"configure": fn(func(a []js.Value) any {
+			if player == nil || len(a) < 1 || a[0].Type() != js.TypeObject {
+				return errMsg("no history is loaded")
+			}
+			str := func(k string) string {
+				if v := a[0].Get(k); v.Type() == js.TypeString {
+					return v.String()
+				}
+				return ""
+			}
+			steps, err := player.Configure(str("style"), str("scenery"), str("hud"))
+			if err != nil {
+				return fail(err)
+			}
+			return map[string]any{"steps": steps, "style": player.Style()}
+		}),
+		// styles() -> [name]: the styles the page may offer, the default first.
+		"styles": fn(func([]js.Value) any {
+			out := js.Global().Get("Array").New()
+			for _, s := range webapi.Styles() {
+				out.Call("push", s)
+			}
+			return out
+		}),
+		// setSize(cols, rows) -> {} or {error}
+		"setSize": fn(func(a []js.Value) any {
+			if player == nil || len(a) < 2 {
+				return errMsg("no history is loaded")
+			}
+			if err := player.SetSize(a[0].Int(), a[1].Int()); err != nil {
+				return fail(err)
+			}
+			return map[string]any{}
+		}),
+		// render(step, runes, fg, bg) -> {cols, rows} or {error}; the three
+		// arguments are Uint8Arrays of the sizes webapi.CellBytes gives.
+		"render": fn(func(a []js.Value) any {
+			if player == nil || len(a) < 4 {
+				return errMsg("no history is loaded")
+			}
+			nr, nc := player.CellBytes()
+			runes, fg, bg := make([]byte, nr), make([]byte, nc), make([]byte, nc)
+			cols, rows, err := player.Render(a[0].Int(), runes, fg, bg)
+			if err != nil {
+				return fail(err)
+			}
+			js.CopyBytesToJS(a[1], runes)
+			js.CopyBytesToJS(a[2], fg)
+			js.CopyBytesToJS(a[3], bg)
+			return map[string]any{"cols": cols, "rows": rows}
+		}),
+		// summary() -> the line for the text alternative
+		"summary": fn(func(_ []js.Value) any {
+			if player == nil {
+				return ""
+			}
+			return player.Summary()
+		}),
+	}
+	obj := js.Global().Get("Object").New()
+	for k, v := range api {
+		obj.Set(k, v)
+	}
+	obj.Set("version", version)
+	js.Global().Set("repolapse", obj)
+	select {}
+}

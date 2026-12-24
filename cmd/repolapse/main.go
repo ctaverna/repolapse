@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -17,8 +18,10 @@ import (
 	"github.com/ctaverna/repolapse/internal/history"
 	tcolor "github.com/ctaverna/repolapse/internal/out/term"
 	"github.com/ctaverna/repolapse/internal/plain"
-	"github.com/ctaverna/repolapse/internal/plan"
-	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/scene"
+	"github.com/ctaverna/repolapse/internal/scene/territory"
+	"github.com/ctaverna/repolapse/internal/source"
 )
 
 // version is overridden at build time, by the release build:
@@ -31,7 +34,7 @@ var version = "dev"
 
 const (
 	defaultDuration = 60.0
-	defaultFPS      = 12
+	defaultFPS      = 24
 )
 
 // versionString is the version to show: the one set at build time, or the
@@ -61,6 +64,9 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "stats" {
 		return runStats(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "export" {
+		return runExport(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "snapshot" {
 		return runSnapshot(args[1:], stdout, stderr)
 	}
@@ -68,14 +74,22 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print the version and exit")
-	since := fs.String("since", "", "first commit date to replay (passed to git log)")
-	until := fs.String("until", "", "last commit date to replay (passed to git log)")
+	since, until := dateFlags(fs, "replay")
 	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
+	styleFlag, sceneryFlag, hudFlag := lookFlags(fs)
+	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
 	fs.Usage = func() {
 		printf(stderr, "usage: repolapse [options] REPO\n")
+		printf(stderr, "       repolapse COMMAND [options] SOURCE\n\n")
+		printf(stderr, "REPO is a folder, an https:// address, or a history file.\n\n")
+		printf(stderr, "commands (repolapse COMMAND -h shows the options of each):\n")
+		printf(stderr, "  export    write the history of a repository to a file (JSON, or .gz)\n")
+		printf(stderr, "  stats     print numbers about a history\n")
+		printf(stderr, "  snapshot  print one frame, with colours\n\n")
+		printf(stderr, "options of the replay:\n")
 		fs.PrintDefaults()
 	}
 	rest, err := parseInterspersed(fs, args)
@@ -103,27 +117,33 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 2
 	}
-	opts := history.Options{Since: *since, Until: *until}
-	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
-		return runPlay(rest[0], opts, *duration, *fps, *color, f, stderr)
+	look, err := replay.ParseLook(*styleFlag, *sceneryFlag, *hudFlag)
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
 	}
-	return runPlain(rest[0], opts, *duration, *fps, stdout, stderr)
+	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout}
+	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
+		return runPlay(rest[0], opts, *duration, *fps, *color, look, f, stderr)
+	}
+	return runPlain(rest[0], opts, *duration, *fps, look, stdout, stderr)
 }
 
 // runPlain loads a history and prints its frames as text.
-func runPlain(repo string, opts history.Options, duration float64, fps int, stdout, stderr io.Writer) int {
-	h, err := history.Load(context.Background(), repo, opts)
+func runPlain(repo string, opts source.Options, duration float64, fps int, look replay.Look, stdout, stderr io.Writer) int {
+	src, err := source.Open(context.Background(), repo, opts)
 	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		if errors.Is(err, history.ErrGitNotFound) {
-			return 127
-		}
-		return 1
+		return loadFailed(stderr, err)
 	}
-	frames := frameCount(duration, fps)
-	p := plan.Build(h, 0)
-	c := skyline.New(p, h, skyline.Schedule(h.Commits, frames), fps)
-	if err := plain.Write(stdout, c, frames); err != nil {
+	defer func() { _ = src.Close() }()
+	h := src.History
+	frames := replay.FrameCount(duration, fps)
+	if look.IsMap() {
+		err = plain.WriteMap(stdout, look.Build(h, "", frames, fps).(*territory.Map), frames)
+	} else {
+		err = plain.Write(stdout, replay.Build(h, "", frames, fps), frames)
+	}
+	if err != nil {
 		// A closed pipe (`| head`) is not worth a message.
 		if !errors.Is(err, io.ErrClosedPipe) && !isBrokenPipe(err) {
 			printf(stderr, "repolapse: %v\n", err)
@@ -133,10 +153,29 @@ func runPlain(repo string, opts history.Options, duration float64, fps int, stdo
 	return 0
 }
 
-// frameCount is the number of frames of a replay: duration times fps, at
-// least one. Halves round to the even number, as Python's round does.
-func frameCount(duration float64, fps int) int {
-	return max(1, int(math.RoundToEven(duration*float64(fps))))
+// dateFormats says what --since and --until take.
+const dateFormats = "\nany date git log takes: 2012-03-29, 2012-03-29T18:00:00, 2012-03-29T18:00:00+02:00, \"2 years ago\"" +
+	"\n(git gives a date alone the time of day it is now: add T00:00:00 for the start of the day)"
+
+// dateFlags adds --since and --until; verb is what is done with the commits
+// ("replay", "include").
+func dateFlags(fs *flag.FlagSet, verb string) (since, until *string) {
+	since = fs.String("since", "", "first commit `date` to "+verb+dateFormats)
+	until = fs.String("until", "", "last commit `date` to "+verb+" (see -since)")
+	return since, until
+}
+
+// lookFlags adds the options that choose how the replay is drawn. Their
+// default is empty: the default of the style.
+func lookFlags(fs *flag.FlagSet) (style, scenery, hud *string) {
+	style = fs.String("style", "", "how to show the history: "+strings.Join(replay.Styles, ", ")+" (default skyline)")
+	usage := "what to draw besides the data: all, none, or a list of the style's own (default all):"
+	for _, s := range replay.Styles {
+		usage += fmt.Sprintf("\n  %-8s %s", s, strings.Join(replay.SceneryNames(s), ", "))
+	}
+	scenery = fs.String("scenery", "", usage)
+	hud = fs.String("hud", "", "which panels to draw, for every style: all, none, or a list of "+strings.Join(scene.PanelNames, ", ")+" (default all but summary)")
+	return style, scenery, hud
 }
 
 // parseInterspersed parses flags that may come before, between or after the
@@ -164,4 +203,14 @@ func isTerminal(w io.Writer) bool {
 
 func isBrokenPipe(err error) bool {
 	return errors.Is(err, syscall.EPIPE)
+}
+
+// loadFailed prints why a history could not be read and returns the exit
+// status for it.
+func loadFailed(stderr io.Writer, err error) int {
+	printf(stderr, "repolapse: %v\n", err)
+	if errors.Is(err, history.ErrGitNotFound) {
+		return 127
+	}
+	return 1
 }

@@ -1,0 +1,192 @@
+:root {
+  color-scheme: dark light;
+  --bg: #0b0e14;
+  --panel: #151a24;
+  --text: #e6e9ef;
+  --muted: #a9b0bf;
+  --accent: #7cc4ff;
+  --line: #2b3342;
+  --focus: #ffd166;
+  --error: #ff9b9b;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #eef1f6;
+    --panel: #ffffff;
+    --text: #141a26;
+    --muted: #4a5366;
+    --accent: #0b5cad;
+    --line: #c5ccd9;
+    --focus: #8a4b00;
+    --error: #a11a1a;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+}
+
+#canvas {
+  display: block;
+  /* The canvas is sized by the player, in whole device pixels. */
+  image-rendering: pixelated;
+}
+
+#message {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(34rem, calc(100% - 2rem));
+  height: fit-content;
+  padding: 1.25rem 1.5rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+#message[hidden] { display: none; }
+#message h1 { margin: 0 0 .5rem; font-size: 1.25rem; }
+#message p { margin: .5rem 0; }
+#message.error #message-text { color: var(--error); }
+#message.dragging { outline: 3px dashed var(--accent); outline-offset: 4px; }
+#progress { width: 100%; }
+
+#controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .75rem;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 .75rem;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+
+#message-actions button { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+
+button:focus-visible,
+input[type="range"]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+#seek {
+  flex: 1 1 auto;
+  min-width: 4rem;
+  height: 44px;
+  accent-color: var(--accent);
+}
+
+#time {
+  min-width: 6.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+#about { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+
+#options {
+  position: fixed;
+  right: .75rem;
+  bottom: calc(44px + 1.5rem);
+  z-index: 2;
+  min-width: 14rem;
+  max-width: calc(100% - 1.5rem);
+  max-height: calc(100% - 6rem);
+  overflow: auto;
+  padding: .5rem .75rem .75rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+#options[hidden] { display: none; }
+#options h2 { margin: .45rem 0 .15rem; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+#options h2:first-child { margin-top: .1rem; }
+/* Small controls: the panel holds the style, its scenery and the panels. */
+/* The panel keeps its size whatever the style: a fixed width, and room for
+   the longest scenery (two rows of two). */
+#options { width: 20rem; }
+#options .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
+#options .switches.scenery { min-height: calc(2 * 28px); align-content: start; }
+#options .styles { display: flex; flex-wrap: wrap; gap: .25rem; }
+#options label { display: flex; align-items: center; gap: .4rem; min-height: 28px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+#options input[type="checkbox"], #options input[type="radio"] { width: .95rem; height: .95rem; margin: 0; accent-color: var(--accent); }
+#options input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The styles are a row of small buttons: the radio is hidden, the label is the button. */
+#options .styles label { padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; }
+#options .styles input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#options .styles label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+#options .styles label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+#options-button[aria-expanded="true"] { border-color: var(--accent); }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 40rem) {
+  #about, #time { display: none; }
+}
+
+/* Embedded in another page: only the picture and a small control. */
+body.embed:not(.with-controls) #controls { position: absolute; right: .5rem; bottom: .5rem; padding: 0; background: transparent; border: 0; }
+body.embed:not(.with-controls) #controls > :not(#play) { display: none; }
+body.embed:not(.with-controls) #options { display: none; }
+/* options=1: the gear button beside play, and its panel above them. */
+body.embed:not(.with-controls).with-options #controls { gap: .5rem; }
+body.embed:not(.with-controls).with-options #controls > #options-button { display: inline-block; background: color-mix(in srgb, var(--panel) 85%, transparent); }
+body.embed:not(.with-controls).with-options #options:not([hidden]) { display: block; right: .5rem; bottom: calc(44px + 1rem); max-height: calc(100% - 44px - 1.5rem); }
+body.embed:not(.with-controls) #play { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+/* controls=1: the whole bar, without what only a page of its own needs (the file button, the name). */
+body.embed.with-controls #open-small, body.embed.with-controls #about { display: none; }
+body.embed.with-controls:not(.with-options) #options-button, body.embed.with-controls:not(.with-options) #options { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

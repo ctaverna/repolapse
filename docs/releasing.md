@@ -36,6 +36,21 @@ A release is made by pushing a tag. The workflow in `.github/workflows/release.y
 - On your own machine: `goreleaser release --snapshot --clean --config .github/goreleaser.yaml`. The result is in `dist/`.
 - Every pull request runs `goreleaser check`, so a broken configuration is found early.
 
+## The web player
+
+The web player (`web/`, built by `scripts/build-web.sh`) is published to GitHub Pages by
+`.github/workflows/web.yml` when a version tag is pushed, at `/play/`, with a small home page at
+the root. A pre-release tag (`v0.2.0-rc1`) builds and tests it but does not publish, so the page
+of the last real release stays. Run by hand ("Run workflow"), it builds the site and keeps it for
+three days as the artifact `web-player`.
+
+Set up once: *Settings → Pages → Build and deployment → Source: GitHub Actions*. Nothing else is
+needed: the workflow uses the token GitHub gives it. The site is the one at
+`https://ctaverna.github.io/repolapse/`.
+
+Before it publishes, the workflow runs the page in a real browser on the files that are about to
+go out (`web/test/e2e.mjs`). Every pull request does the same in the `web` job of the CI.
+
 ## Rehearse with a pre-release
 
 ```bash

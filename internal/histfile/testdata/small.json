@@ -1,0 +1,7 @@
+{"format":"repolapse-history","version":1,"source":{"name":"demo","url":"https://github.com/o/demo"},"anonymized":false,
+"authors":["Ada","Grace"],
+"paths":["old/a.go","README.md","src/main.go"],
+"initial":[0],
+"commits":[{"a":0,"d":"2024-03-01","h":9.5,"z":"+01:00","t":1709283000,"s":"aaaaaaa","m":"first <&> \"quoted\"","c":"A1 A2"},
+{"a":1,"d":"2024-03-02","h":23.25,"z":"Z","t":1709400000,"s":"bbbbbbb","m":"second, with accents: èé 漢字","c":"M2 D0"}
+]}
