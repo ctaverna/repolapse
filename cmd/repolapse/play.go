@@ -22,7 +22,7 @@ const exitInterrupted = 130
 const fallbackW, fallbackH = 120, 40
 
 // runPlay plays the replay in the terminal.
-func runPlay(repo string, opts source.Options, duration float64, fps int, colorFlag string, look replay.Look, out *os.File, stderr io.Writer) int {
+func runPlay(repo string, opts source.Options, pacing replay.Pacing, fps int, colorFlag string, look replay.Look, out *os.File, stderr io.Writer) int {
 	mode, err := tcolor.ParseMode(colorFlag, os.Getenv, true)
 	if err != nil {
 		printf(stderr, "repolapse: %v\n", err)
@@ -49,8 +49,11 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 		return loadFailed(stderr, err)
 	}
 
-	frames := replay.FrameCount(duration, fps)
-	scn := look.Build(hist, name, frames, fps)
+	resolved := pacing.Resolve(hist, fps)
+	if loading {
+		reportPacing(stderr, resolved)
+	}
+	scn := look.Build(hist, name, resolved.Timing, fps)
 
 	in := os.Stdin
 	interactive := term.IsTerminal(int(in.Fd()))
@@ -63,7 +66,7 @@ func runPlay(repo string, opts source.Options, duration float64, fps int, colorF
 	defer stop()
 
 	res, err := player.Play(ctx, player.Options{
-		Scene: scn, Frames: frames, FPS: fps, Mode: mode, Out: out, Keys: keys,
+		Scene: scn, Frames: resolved.Frames, FPS: fps, Mode: mode, Out: out, Keys: keys,
 		Size: func() (int, int) { return terminalSize(out) },
 		Prepare: func() (func(), error) {
 			undoVT, err := enableVT(out)

@@ -24,7 +24,7 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	since, until := dateFlags(fs, "replay")
 	compileFilter := filterFlags(fs)
-	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
+	paceOpts := paceFlags(fs)
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	size := fs.String("size", defaultSize, "size of the picture, in columns and rows: `WxH`")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
@@ -45,7 +45,12 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	if *fps < 1 || !(*duration > 0) {
+	pacing, err := paceOpts()
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	if *fps < 1 || !validDuration(pacing) {
 		printf(stderr, "repolapse: --fps must be at least 1 and --duration positive\n")
 		return 2
 	}
@@ -85,8 +90,12 @@ func runSnapshot(args []string, stdout, stderr io.Writer) int {
 	if err := look.Check(hist); err != nil {
 		return loadFailed(stderr, err)
 	}
-	frames := replay.FrameCount(*duration, *fps)
-	city := look.Build(hist, src.Meta.Name, frames, *fps)
+	resolved := pacing.Resolve(hist, *fps)
+	frames := resolved.Frames
+	if isTerminal(stderr) {
+		reportPacing(stderr, resolved)
+	}
+	city := look.Build(hist, src.Meta.Name, resolved.Timing, *fps)
 	city.SetSize(w, h)
 
 	target := *frame

@@ -36,6 +36,28 @@ func stringList(v js.Value) []string {
 	return out
 }
 
+// durationArg reads a length from the page: a number of seconds, or the
+// string "auto". Anything else is not given.
+func durationArg(v js.Value) (seconds float64, auto, ok bool) {
+	switch v.Type() {
+	case js.TypeNumber:
+		return v.Float(), false, true
+	case js.TypeString:
+		if v.String() == "auto" {
+			return 0, true, true
+		}
+	}
+	return 0, false, false
+}
+
+// pacingFields is what the page learns of the length and the pace.
+func pacingFields(info webapi.Info) map[string]any {
+	return map[string]any{
+		"steps": info.Steps, "frames": info.Frames, "seconds": info.Seconds,
+		"pace": info.Pace, "autoDuration": info.AutoDuration, "autoPace": info.AutoPace,
+	}
+}
+
 func fn(f func(args []js.Value) any) js.Func {
 	return js.FuncOf(func(_ js.Value, args []js.Value) (out any) {
 		defer func() {
@@ -49,8 +71,11 @@ func fn(f func(args []js.Value) any) js.Func {
 
 func main() {
 	api := map[string]any{
-		// load(bytes, {duration, fps, style, scenery, hud, exclude, only, highlight}) ->
-		// {style, name, url, commits, authors, files, anonymized, steps, frames, fps, highlight, notices}
+		// load(bytes, {duration, pace, hasStart, fps, style, scenery, hud, exclude, only, highlight}) ->
+		// {style, name, url, commits, authors, files, anonymized, steps, frames, fps, seconds,
+		// pace, autoDuration, autoPace, highlight, notices}
+		// duration is a number of seconds or "auto"; pace is commits, time or auto;
+		// hasStart is true when the link has a start time (see webapi.LinkStartDuration).
 		// exclude and only are arrays of patterns. notices is an array of short
 		// messages for the visitor: a filter or a highlight that was left out.
 		"load": fn(func(a []js.Value) any {
@@ -61,8 +86,14 @@ func main() {
 			js.CopyBytesToGo(data, a[0])
 			var o webapi.Options
 			if len(a) > 1 && a[1].Type() == js.TypeObject {
-				if v := a[1].Get("duration"); v.Type() == js.TypeNumber {
-					o.Duration = v.Float()
+				if sec, auto, ok := durationArg(a[1].Get("duration")); ok {
+					o.Duration, o.AutoDuration = sec, auto
+				}
+				if v := a[1].Get("pace"); v.Type() == js.TypeString {
+					o.Pace = v.String()
+				}
+				if v := a[1].Get("hasStart"); v.Type() == js.TypeBoolean {
+					o.HasStart = v.Bool()
 				}
 				if v := a[1].Get("fps"); v.Type() == js.TypeNumber {
 					o.FPS = v.Int()
@@ -90,12 +121,31 @@ func main() {
 			for _, n := range info.Notices {
 				notices.Call("push", n)
 			}
-			return map[string]any{
-				"highlight": info.Highlight, "notices": notices,
-				"style": info.Style, "name": info.Name, "url": info.URL, "commits": info.Commits, "authors": info.Authors,
-				"files": info.Files, "anonymized": info.Anonymized, "steps": info.Steps,
-				"frames": info.Frames, "fps": info.FPS,
+			out := pacingFields(info)
+			out["highlight"], out["notices"] = info.Highlight, notices
+			out["style"], out["name"], out["url"] = info.Style, info.Name, info.URL
+			out["commits"], out["authors"], out["files"] = info.Commits, info.Authors, info.Files
+			out["anonymized"], out["fps"] = info.Anonymized, info.FPS
+			return out
+		}),
+		// setPacing({pace, duration}) -> {steps, frames, seconds, pace, autoDuration, autoPace}
+		// or {error}. pace is commits, time or auto; duration is a number of seconds or
+		// "auto". The history is not read again; a value that load refuses is refused here
+		// and the replay stays as it was.
+		"setPacing": fn(func(a []js.Value) any {
+			if player == nil || len(a) < 1 || a[0].Type() != js.TypeObject {
+				return errMsg("no history is loaded")
 			}
+			pace := ""
+			if v := a[0].Get("pace"); v.Type() == js.TypeString {
+				pace = v.String()
+			}
+			sec, auto, _ := durationArg(a[0].Get("duration"))
+			info, err := player.SetPacing(pace, sec, auto)
+			if err != nil {
+				return fail(err)
+			}
+			return pacingFields(info)
 		}),
 		// switches(style) -> [{group, id, label, default}] or {error}: the choices
 		// the page may offer for a style; the panel is built from them.

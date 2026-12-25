@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"runtime/debug"
 	"strings"
@@ -32,10 +31,7 @@ import (
 // the Go toolchain what it recorded.
 var version = "dev"
 
-const (
-	defaultDuration = 60.0
-	defaultFPS      = 24
-)
+const defaultFPS = 24
 
 // versionString is the version to show: the one set at build time, or the
 // module version that go install recorded (without the leading "v", to read
@@ -76,7 +72,7 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	since, until := dateFlags(fs, "replay")
 	compileFilter := filterFlags(fs)
-	duration := fs.Float64("duration", defaultDuration, "length of the replay in `seconds`")
+	paceOpts := paceFlags(fs)
 	fps := fs.Int("fps", defaultFPS, "frames per second")
 	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
 	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
@@ -109,7 +105,12 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: --fps must be at least 1\n")
 		return 2
 	}
-	if !(*duration > 0) || math.IsInf(*duration, 0) {
+	pacing, err := paceOpts()
+	if err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 2
+	}
+	if !validDuration(pacing) {
 		printf(stderr, "repolapse: --duration must be positive\n")
 		return 2
 	}
@@ -130,13 +131,13 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	}
 	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter}
 	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
-		return runPlay(rest[0], opts, *duration, *fps, *color, look, f, stderr)
+		return runPlay(rest[0], opts, pacing, *fps, *color, look, f, stderr)
 	}
-	return runPlain(rest[0], opts, *duration, *fps, look, stdout, stderr)
+	return runPlain(rest[0], opts, pacing, *fps, look, stdout, stderr)
 }
 
 // runPlain loads a history and prints its frames as text.
-func runPlain(repo string, opts source.Options, duration float64, fps int, look replay.Look, stdout, stderr io.Writer) int {
+func runPlain(repo string, opts source.Options, pacing replay.Pacing, fps int, look replay.Look, stdout, stderr io.Writer) int {
 	src, err := source.Open(context.Background(), repo, opts)
 	if err != nil {
 		return loadFailed(stderr, err)
@@ -149,11 +150,14 @@ func runPlain(repo string, opts source.Options, duration float64, fps int, look 
 	if err := look.Check(h); err != nil {
 		return loadFailed(stderr, err)
 	}
-	frames := replay.FrameCount(duration, fps)
+	resolved := pacing.Resolve(h, fps)
+	if isTerminal(stderr) {
+		reportPacing(stderr, resolved)
+	}
 	if look.IsMap() {
-		err = plain.WriteMap(stdout, look.Build(h, "", frames, fps).(*territory.Map), frames)
+		err = plain.WriteMap(stdout, look.Build(h, "", resolved.Timing, fps).(*territory.Map), resolved.Frames)
 	} else {
-		err = plain.Write(stdout, replay.Build(h, "", frames, fps), frames)
+		err = plain.Write(stdout, replay.Build(h, "", resolved.Timing, fps), resolved.Frames)
 	}
 	if err != nil {
 		// A closed pipe (`| head`) is not worth a message.

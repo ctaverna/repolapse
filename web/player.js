@@ -8,7 +8,7 @@ import { Painter, chooseGrid, MIN_COLS, MIN_ROWS } from './painter.js';
 import { Stats, mayCount, request } from './stats.js';
 import {
   parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, MAX_FILE_BYTES,
-  enabledIn, listOf, addressOf,
+  enabledIn, listOf, addressOf, describePacing, keepPlace,
 } from './logic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +18,7 @@ const els = {
   openButton: $('open-button'), summary: $('summary'), play: $('play'), restart: $('restart'),
   seek: $('seek'), time: $('time'), fullscreen: $('fullscreen'), openSmall: $('open-small'),
   file: $('file'), version: $('version'), optionsButton: $('options-button'), options: $('options'),
+  pacingDescription: $('pacing-description'),
   notice: $('notice'), noticeText: $('notice-text'), noticeClose: $('notice-close'),
 };
 
@@ -160,7 +161,7 @@ async function openBytes(bytes, label) {
     return;
   }
   const info = repolapse.load(bytes, {
-    duration: params.duration, fps: params.fps, style: params.style, scenery: params.scenery, hud: params.hud,
+    duration: params.duration, pace: params.pace, hasStart: params.hasStart, fps: params.fps, style: params.style, scenery: params.scenery, hud: params.hud,
     exclude: params.exclude, only: params.only, highlight: params.highlight,
   });
   if (info.error) {
@@ -215,6 +216,7 @@ function start(info, notices = []) {
   state.fps = info.fps;
   state.shown = 0;
   state.ended = false;
+  showPacing();
   document.title = `${info.name} · repolapse`;
   els.seek.max = String(info.steps);
   els.seek.value = '1';
@@ -446,6 +448,7 @@ function buildOptions(style, keepOpen = false) {
   const wasOpen = keepOpen && !els.options.hidden;
   closeOptions();
   els.options.replaceChildren();
+  pacingLine = null;
   els.optionsButton.disabled = true;
   styleOnShow = style;
   if (params.embed && !params.options) return;
@@ -482,6 +485,8 @@ function buildOptions(style, keepOpen = false) {
   const groups = [...new Set(switches.map((s) => s.group))];
   if (groups.includes('hud')) section('hud');
 
+  pacingSection();
+
   const styles = typeof repolapse.styles === 'function' ? repolapse.styles() : [];
   if (Array.isArray(styles) && styles.length > 1) {
     els.options.append(heading('Style'));
@@ -516,6 +521,134 @@ function buildOptions(style, keepOpen = false) {
     els.optionsButton.setAttribute('aria-expanded', 'true');
     els.options.querySelector('input[name="style"]:checked')?.focus();
   }
+}
+
+// ---- pace and length ---------------------------------------------------------
+//
+// What the program resolved, for the tooltip and the screen reader text on the
+// time in the bar, and for the line of the panel. It is all set as text.
+
+const PACE_CHOICES = [['commits', 'By commit'], ['time', 'By date'], ['auto', 'Automatic']];
+const LENGTH_CHOICES = [15, 30, 60, 120, 300];
+let pacingLine = null;
+
+function showPacing() {
+  const { line, description } = describePacing(state.info);
+  els.time.title = description;
+  els.pacingDescription.textContent = description;
+  if (pacingLine) pacingLine.textContent = line;
+}
+
+// What was asked for, as the program takes it: 'auto', or the pace and the
+// number of seconds that were resolved.
+function askedPace() {
+  return state.info.autoPace ? 'auto' : state.info.pace;
+}
+
+function askedLength() {
+  return state.info.autoDuration ? 'auto' : state.info.seconds;
+}
+
+function pacingSection() {
+  els.options.append(heading('Pace and length'));
+  const row = document.createElement('div');
+  row.className = 'pace';
+
+  const paces = document.createElement('div');
+  paces.className = 'paces';
+  paces.setAttribute('role', 'radiogroup');
+  paces.setAttribute('aria-label', 'Pace');
+  for (const [value, label] of PACE_CHOICES) {
+    const item = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'pace';
+    radio.value = value;
+    radio.checked = value === askedPace();
+    radio.addEventListener('change', () => {
+      if (radio.checked) changePacing(value, askedLength(), 'pace');
+    });
+    const text = document.createElement('span');
+    text.textContent = label;
+    item.append(radio, text);
+    paces.append(item);
+  }
+
+  // Not a label element: the choice is a list, named by the text beside it.
+  const length = document.createElement('div');
+  length.className = 'length';
+  const lengthText = document.createElement('span');
+  lengthText.id = 'length-text';
+  lengthText.textContent = 'Length';
+  const select = document.createElement('select');
+  select.name = 'length';
+  select.setAttribute('aria-labelledby', 'length-text');
+  const current = askedLength();
+  const choices = [['auto', 'Automatic'], ...LENGTH_CHOICES.map((n) => [String(n), `${n} seconds`])];
+  // The number of the link, when it is not one of the list.
+  if (current !== 'auto' && !LENGTH_CHOICES.includes(current)) choices.push([String(current), `${current} seconds`]);
+  for (const [value, label] of choices) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.selected = value === String(current);
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    changePacing(askedPace(), select.value === 'auto' ? 'auto' : Number(select.value), 'duration');
+  });
+  length.append(lengthText, select);
+
+  pacingLine = document.createElement('p');
+  pacingLine.className = 'pacing-line';
+  pacingLine.textContent = describePacing(state.info).line;
+  row.append(paces, length);
+  els.options.append(row, pacingLine);
+}
+
+// Applies a choice at once, without reading the file again, and keeps the
+// place in the replay as a share of its length. `chosen` is what the visitor
+// touched: it is written in the address, also when it is the default.
+function changePacing(pace, duration, chosen) {
+  stats.changed();
+  const result = repolapse.setPacing({ pace, duration });
+  if (result.error) {
+    showNotices([`The pace and length could not be changed: ${result.error}`]);
+    buildOptions(state.info.style, true);
+    return;
+  }
+  const oldFrames = state.info.frames;
+  const at = Math.min(Math.max(state.shown, 1), state.steps);
+  state.info = { ...state.info, ...result };
+  state.steps = result.steps;
+  els.seek.max = String(result.steps);
+  const step = keepPlace(at, oldFrames, result.frames, result.steps);
+  state.shown = 0;
+  clock.seek(startOf(step, state.fps));
+  render(step);
+  if (step < state.steps) els.summary.textContent = '';
+  else if (!clock.running) finish(false);
+  showPacing();
+
+  if (chosen === 'pace') params.pace = pace;
+  else params.duration = duration;
+  const url = new URL(location.href);
+  url.searchParams.set(chosen, String(chosen === 'pace' ? pace : duration));
+  history.replaceState(null, '', url);
+  if (params.embed && window.parent !== window) {
+    window.parent.postMessage(optionsMessage(), '*');
+  }
+  updateControls();
+}
+
+// What the host page is told when a choice changes (repolapse-options).
+function optionsMessage() {
+  const message = { type: 'repolapse-options' };
+  for (const group of Object.keys(choices)) message[group] = params[group];
+  message.style = params.style;
+  message.pace = params.pace || '';
+  message.duration = params.duration === null ? '' : String(params.duration);
+  return message;
 }
 
 function heading(text) {
@@ -564,10 +697,7 @@ function applyOptions() {
   }
   history.replaceState(null, '', url);
   if (params.embed && window.parent !== window) {
-    const message = { type: 'repolapse-options' };
-    for (const group of Object.keys(choices)) message[group] = params[group];
-    message.style = params.style;
-    window.parent.postMessage(message, '*');
+    window.parent.postMessage(optionsMessage(), '*');
   }
   updateControls();
 }

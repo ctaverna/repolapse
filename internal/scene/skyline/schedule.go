@@ -62,10 +62,22 @@ func Schedule(commits []history.Commit, frames int) []int {
 		acc += 1 + bonus[i]
 	}
 
+	return place(starts, acc, frames)
+}
+
+// place turns the start of each commit, in weight units, into a count of
+// applied commits for each of max(1, frames) frames. total is the length of
+// the replay in the same units. The count never decreases, is at least 1 at
+// the first frame and is len(starts) at the last.
+func place(starts []float64, total float64, frames int) []int {
+	n := len(starts)
+	if frames < 1 {
+		frames = 1
+	}
 	out := make([]int, frames)
 	j := 0
 	for f := 1; f <= frames; f++ {
-		t := acc * float64(f) / float64(frames)
+		t := total * float64(f) / float64(frames)
 		for j < n && starts[j] <= t+1e-9 {
 			j++
 		}

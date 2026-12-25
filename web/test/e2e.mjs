@@ -471,6 +471,158 @@ const counts = async (tab) => {
 };
 const notices = (tab) => tab.eval('(() => { const n = document.getElementById("notice"); return n.hidden ? [] : [...document.querySelectorAll("#notice-text p")].map((p) => p.textContent); })()');
 
+// ---- pace and length ------------------------------------------------------------------
+
+const tooltip = (tab) => tab.eval('document.getElementById("time").title');
+const described = (tab) => tab.text('#pacing-description');
+const panelLine = (tab) => tab.text('#options .pacing-line');
+const totalTime = async (tab) => (await tab.text('#time')).split(' / ')[1];
+const stepsOf = (tab) => tab.eval('Number(document.getElementById("seek").max)');
+const fileRequests = () => requests.filter((p) => p === '/small.json.gz').length;
+
+await test('a link with duration=auto and pace=time says what it is playing', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=auto&pace=time');
+  await ready(tab);
+  const text = await tooltip(tab);
+  assert(/^Length \d+ seconds, chosen automatically\. Pace by date\.$/.test(text), `tooltip: ${text}`);
+  assert((await described(tab)) === text, 'screen readers get the same text');
+  assert((await tab.eval('document.getElementById("time").getAttribute("aria-describedby")')) === 'pacing-description', 'the time is described by it');
+  assert((await notices(tab)).length === 0, 'the notice box is not used for it');
+  await tab.click('#options-button');
+  const line = await panelLine(tab);
+  assert(/^\d+ s \(chosen automatically\), by date$/.test(line), `line: ${line}`);
+  assert(await tab.eval('document.querySelector("#options input[name=pace]:checked").value === "time"'), 'the pace shows as chosen');
+  assert((await tab.eval('document.querySelector("#options select[name=length]").value')) === 'auto', 'the length shows as automatic');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+});
+
+await test('with nothing in the link the length and the pace come from the history', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz');
+  await ready(tab);
+  const text = await tooltip(tab);
+  assert(/^Length \d+ seconds, chosen automatically\. Pace by (date|commit), chosen automatically\.$/.test(text), `tooltip: ${text}`);
+  await tab.click('#options-button');
+  assert(/\(both chosen automatically\)$/.test(await panelLine(tab)), `line: ${await panelLine(tab)}`);
+});
+
+await test('a link with t keeps the length and the pace of the older links, each on its own', async (tab) => {
+  // The same moment as before: 60 seconds and the pace by commit. The total
+  // in the bar is the length and the held picture (3 seconds), less the last step.
+  await tab.open('/index.html?src=small.json.gz&t=5');
+  await ready(tab);
+  assert((await totalTime(tab)) === '1:02', `total ${await totalTime(tab)}`);
+  assert((await tooltip(tab)) === 'Length 60 seconds. Pace by commit.', `tooltip: ${await tooltip(tab)}`);
+  const at = await seekValue(tab);
+  assert(at >= 5 * 24 + 1 && at < 5 * 24 + 1 + 24 * 4, `the replay starts at step ${at}, want about ${5 * 24 + 1}`);
+
+  // A duration in the link wins; the pace is still the old one.
+  await tab.open('/index.html?src=small.json.gz&t=5&duration=30');
+  await ready(tab);
+  assert((await totalTime(tab)) === '0:32', `total ${await totalTime(tab)}`);
+  assert((await tooltip(tab)) === 'Length 30 seconds. Pace by commit.', `tooltip: ${await tooltip(tab)}`);
+
+  // A pace in the link wins; the length is still 60 seconds.
+  await tab.open('/index.html?src=small.json.gz&t=5&pace=time');
+  await ready(tab);
+  assert((await totalTime(tab)) === '1:02', `total ${await totalTime(tab)}`);
+  assert((await tooltip(tab)) === 'Length 60 seconds. Pace by date.', `tooltip: ${await tooltip(tab)}`);
+
+  // auto in the link is auto, with t as without.
+  await tab.open('/index.html?src=small.json.gz&t=5&duration=auto&pace=auto');
+  await ready(tab);
+  assert(/^Length \d+ seconds, chosen automatically\. Pace by (date|commit), chosen automatically\.$/.test(await tooltip(tab)), `tooltip: ${await tooltip(tab)}`);
+});
+
+await test('an unknown pace is left out, with a message in the notice box', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&pace=%3Cb%3Eweekly%3C%2Fb%3E&duration=10');
+  await ready(tab);
+  const list = await notices(tab);
+  assert(list.length === 1 && list[0].includes('pace was ignored') && !list[0].includes('<b>'), `messages: ${list}`);
+  assert(/^Length 10 seconds\. Pace by (date|commit), chosen automatically\.$/.test(await tooltip(tab)), `tooltip: ${await tooltip(tab)}`);
+  // A length that is not valid is left out with no message.
+  await tab.open('/index.html?src=small.json.gz&duration=100000');
+  await ready(tab);
+  assert((await notices(tab)).length === 0, 'no message for a length');
+  assert(/^Length \d+ seconds, chosen automatically/.test(await tooltip(tab)), `tooltip: ${await tooltip(tab)}`);
+});
+
+await test('the panel changes the length and the pace at once, keeps the place and writes the address', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&t=1&duration=60&pace=commits');
+  await ready(tab);
+  const loads = fileRequests();
+  await tab.click('#options-button');
+  // Pause and go to half of the frames.
+  await tab.eval('document.getElementById("play").getAttribute("aria-label") === "Pause" && document.getElementById("play").click()');
+  const held = 3 * 24;
+  const steps60 = await stepsOf(tab);
+  const half = Math.round((steps60 - held) / 2);
+  await tab.eval(`(() => { const s = document.getElementById("seek"); s.value = ${half}; s.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+
+  // A length from the list: it is written in the address and the place is kept as a share.
+  await tab.eval('(() => { const s = document.querySelector("#options select[name=length]"); s.value = "30"; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await waitFor(async () => (await stepsOf(tab)) !== steps60, 'the new length');
+  const steps30 = await stepsOf(tab);
+  assert(steps30 - held === 30 * 24, `30 seconds are ${steps30 - held} frames`);
+  const now = await seekValue(tab);
+  assert(Math.abs(now - (steps30 - held) / 2) <= 1, `the place is ${now}, want about ${(steps30 - held) / 2}`);
+  assert((await tooltip(tab)) === 'Length 30 seconds. Pace by commit.', `tooltip: ${await tooltip(tab)}`);
+  assert((await panelLine(tab)) === '30 s, by commit', `line: ${await panelLine(tab)}`);
+  let q = new URLSearchParams(await tab.eval('location.search'));
+  assert(q.get('duration') === '30' && q.get('pace') === 'commits' && q.get('t') === '1', `address ${q}`);
+
+  // The pace: written in the address.
+  await tab.eval('document.querySelector("#options input[name=pace][value=time]").click()');
+  await waitFor(async () => (await tooltip(tab)).includes('Pace by date'), 'the new pace');
+  assert((await tooltip(tab)) === 'Length 30 seconds. Pace by date.', `tooltip: ${await tooltip(tab)}`);
+  assert((await stepsOf(tab)) === steps30, 'the pace does not change the number of frames');
+  q = new URLSearchParams(await tab.eval('location.search'));
+  assert(q.get('pace') === 'time' && q.get('duration') === '30', `address ${q}`);
+
+  // Automatic length and pace: written as auto, also though it is the default.
+  await tab.eval('(() => { const s = document.querySelector("#options select[name=length]"); s.value = "auto"; s.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await waitFor(async () => (await tooltip(tab)).includes('chosen automatically'), 'the automatic length');
+  await tab.eval('document.querySelector("#options input[name=pace][value=auto]").click()');
+  await waitFor(async () => /Pace by (date|commit), chosen automatically\.$/.test(await tooltip(tab)), 'the automatic pace');
+  q = new URLSearchParams(await tab.eval('location.search'));
+  assert(q.get('duration') === 'auto' && q.get('pace') === 'auto', `address ${q}`);
+  assert(/\(both chosen automatically\)$/.test(await panelLine(tab)), `line: ${await panelLine(tab)}`);
+
+  // The panel is built again with another style, and keeps what was chosen.
+  await tab.eval('document.querySelector("#options .styles input[value=petri]").click()');
+  await waitFor(async () => (await tab.eval('location.search')).includes('style=petri'), 'the style');
+  assert((await tab.eval('document.querySelector("#options select[name=length]").value')) === 'auto', 'the length is kept');
+  assert(await tab.eval('document.querySelector("#options input[name=pace]:checked").value === "auto"'), 'the pace is kept');
+
+  assert(fileRequests() === loads, 'the file was not read again');
+  assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
+  await tab.shot('panel-pace');
+});
+
+await test('a number of seconds in the link that is not in the list is offered in the panel', async (tab) => {
+  await tab.open('/index.html?src=small.json.gz&duration=45');
+  await ready(tab);
+  await tab.click('#options-button');
+  const values = JSON.parse(await tab.eval('JSON.stringify([...document.querySelectorAll("#options select[name=length] option")].map(o => o.value))'));
+  assert(values.join() === 'auto,15,30,60,120,300,45', `lengths ${values}`);
+  assert((await tab.eval('document.querySelector("#options select[name=length]").value')) === '45', 'the number of the link is chosen');
+});
+
+await test('a frame with options=1 tells the page the pace and the length', async (tab) => {
+  await tab.open('/host.html?embed=1&options=1&src=small.json.gz&duration=60&pace=commits');
+  const inFrame = (js) => tab.eval(`(() => { const d = document.getElementById('f').contentDocument; return ${js}; })()`);
+  await waitFor(() => inFrame('d && d.getElementById("seek") && !d.getElementById("options-button").disabled'), 'the frame to load');
+  await inFrame('(d.getElementById("options-button").click(), true)');
+  await inFrame('(d.querySelector("#options input[name=pace][value=time]").click(), true)');
+  await waitFor(() => tab.eval('window.messages.some(m => m.type === "repolapse-options" && m.pace === "time")'), 'the message to the page');
+  const msg = JSON.parse(await tab.eval('JSON.stringify(window.messages.filter(m => m.type === "repolapse-options").pop())'));
+  assert(msg.pace === 'time' && msg.duration === '60', `message ${JSON.stringify(msg)}`);
+  // A frame without options=1 has no panel to choose with.
+  await tab.open('/index.html?src=small.json.gz&duration=3&embed=1');
+  await ready(tab);
+  assert(await tab.eval('document.getElementById("options").children.length === 0'), 'no panel built in a frame');
+  assert((await tooltip(tab)).startsWith('Length 3 seconds'), `the time still says it: ${await tooltip(tab)}`);
+});
+
 await test('the filters and the highlight of the link', async (tab) => {
   const text = readFileSync(small);
   const authors = JSON.parse((text[0] === 0x1f && text[1] === 0x8b ? gunzipSync(text) : text).toString()).authors;

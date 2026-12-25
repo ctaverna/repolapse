@@ -170,15 +170,20 @@ input[type="range"]:focus-visible {
 #options { width: 20rem; }
 #options .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
 #options .switches.scenery { min-height: calc(2 * 28px); align-content: start; }
-#options .styles { display: flex; flex-wrap: wrap; gap: .25rem; }
+#options .pace { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+#options .pace .length { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
+#options .pace select { font: inherit; font-size: .85rem; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: .1rem .3rem; min-height: 26px; }
+#options .pace select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#options .pacing-line { margin: .3rem 0 0; font-size: .8rem; color: var(--muted); white-space: normal; }
+#options .styles, #options .paces { display: flex; flex-wrap: wrap; gap: .25rem; }
 #options label { display: flex; align-items: center; gap: .4rem; min-height: 28px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
 #options input[type="checkbox"], #options input[type="radio"] { width: .95rem; height: .95rem; margin: 0; accent-color: var(--accent); }
 #options input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The styles are a row of small buttons: the radio is hidden, the label is the button. */
-#options .styles label { padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; }
-#options .styles input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
-#options .styles label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
-#options .styles label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+#options .styles label, #options .paces label { padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; }
+#options .styles input[type="radio"], #options .paces input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#options .styles label:has(input:checked), #options .paces label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+#options .styles label:has(input:focus-visible), #options .paces label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 #options-button[aria-expanded="true"] { border-color: var(--accent); }
 
 .visually-hidden {

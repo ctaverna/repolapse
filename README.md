@@ -15,7 +15,7 @@ are buildings that rise floor by floor; a **treemap**, where files are tiles on 
 `git log`; no server. A history can also be shared as a file and played in the browser (see below).
 
 *Above: the first years of Bitcoin, from 2009 to 2012, in each view, five seconds each. A normal
-replay lasts 60 seconds.*
+replay lasts from 10 seconds to two minutes, by the size of the history.*
 
 More histories, each with a note on what to watch, are in the
 [gallery](https://ctaverna.github.io/projects/repolapse/gallery/?utm_source=github).
@@ -67,7 +67,7 @@ xattr -d com.apple.quarantine repolapse
 repolapse /path/to/any/repo
 ```
 
-The replay takes 60 seconds. The last picture then stays on screen for three seconds, with a
+The replay takes from 10 seconds to two minutes, by the history (see [Pace and length](#pace-and-length)). The last picture then stays on screen for three seconds, with a
 summary on it. Press `q` to quit at any time; Ctrl+C works too.
 
 You need a terminal of at least 80×24 (120×40 looks best) and, for the full colours, one with true
@@ -110,7 +110,8 @@ repolapse [options] REPO
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
 | `--only PATTERN` | everything | keep only the files that match (see [Some of the files](#some-of-the-files)) |
 | `--exclude PATTERN` | nothing | leave out the files that match |
-| `--duration SECONDS` | 60 | length of the replay |
+| `--duration SECONDS` | `auto` | length of the replay in seconds, or `auto` to take it from the history (see [Pace and length](#pace-and-length)) |
+| `--pace PACE` | `auto` | how the screen time is shared among the commits: `commits`, `time` or `auto` (see [Pace and length](#pace-and-length)) |
 | `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
 | `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
@@ -179,6 +180,35 @@ the history has the name in two spellings that differ only by case, both are hig
 looked up after the filters, so an author with no commit left is unknown. With `--color none` there
 is no colour to turn grey and the option has no visible effect. `--plain` is not changed.
 
+### Pace and length
+
+`--pace` chooses how the length of the replay is shared among the commits. The length itself is
+`--duration`; the pace does not change it, nor the number of frames.
+
+| `--pace` | Screen time |
+|---|---|
+| `commits` | the same for every commit, with a small bonus for a silence of more than seven days. This is the pace of the versions before `--pace` existed: give it, and `--duration 60`, to get their replay |
+| `time` | follows the committer times: a quiet month looks quiet and a busy week looks busy. No silence takes more than 2% of the replay (with fewer than 200 silences, no more than 4 times the mean silence; no cap at all with 4 silences or fewer), so a gap of years does not hold the picture; every silence below that keeps its proportions |
+| `auto` (the default) | `time` when it gives a lively picture, that is when no more than half of the frames are still and no more than 5% of the commits come in one frame, and `commits` otherwise (a very small history, or one imported in a day) |
+
+`--duration auto` takes the length from the history: about `5.2 × W^0.25 × N^0.12` seconds, with W
+the weeks that have a commit and N the commits, at most half a second for each commit, then
+between 10 and 120 seconds, in whole seconds. A few months come out at about 15 to 30 seconds and
+decades at one to two minutes. It is worked out on the history that is left after `--since`,
+`--until` and the filters, and is the same on every run. The picture held at the end of the replay
+(3 seconds, 12 with the summary) is not counted in the length.
+
+```bash
+repolapse --pace time my-repo
+repolapse --pace auto --duration auto my-repo   # says what it chose, on a terminal
+```
+
+On a terminal, when `auto` was used, one line says what it chose before the picture, for example
+`replay: 49 s (auto), pace by time (auto)`. Nothing is added to the output of `--plain` or `snapshot`.
+Both options work for `snapshot` and for a history file, with its pace taken from the committer
+times it holds; `export` and `stats` do not take them, and a history file does not record them.
+The pace follows the committer time of each commit; the date shown on screen is the author date.
+
 ### One frame
 
 `repolapse snapshot` draws a single frame of the replay, handy for looking at a moment of a
@@ -190,7 +220,7 @@ repolapse snapshot --frame 300 --size 100x30 go         # frame 300, on a 100×3
 repolapse snapshot --summary go                         # the picture that stays at the end
 ```
 
-It takes `--since`, `--until`, `--only`, `--exclude`, `--highlight`, `--duration`, `--fps` and `--color` like the
+It takes `--since`, `--until`, `--only`, `--exclude`, `--highlight`, `--duration`, `--pace`, `--fps` and `--color` like the
 replay, plus `--size WIDTHxHEIGHT` (default `120x40`).
 
 ### Numbers only
@@ -325,6 +355,10 @@ repolapse --style petri --hud header,ticker --scenery motion,fade go.json.gz
 are no escape sequences. Names that come from the repository (authors, directories) can hold
 anything, so control characters in them (an escape, a bell, a tab, a line break) are written as
 spaces: a repository cannot send commands to your terminal, and cannot break the format.
+
+The number of frames and the `COMMIT i/total` of each frame follow `--duration` and `--pace`, which
+both default to `auto`, so they depend on the history. A script that needs the same frames on every
+history, or the schedule of the versions before `--pace` existed, gives `--duration 60 --pace commits`.
 
 ```
 FRAME <n> COMMIT <i>/<total> <YYYY-MM-DD> <short-hash>

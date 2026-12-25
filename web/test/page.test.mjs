@@ -73,12 +73,17 @@ test('the page sends nothing to anyone but the file it was asked to load', () =>
   assert.match(player, /credentials: 'omit'/);
   assert.match(player, /referrerPolicy: 'no-referrer'/);
   // The messages to another window: the end, with a type and a name; and,
-  // in a frame with options=1, the choices, with a type and the lists only.
+  // in a frame with options=1, the choices, with a type, the lists, the style,
+  // the pace and the length, and nothing else. A choice of the panel sends the
+  // same message, so there are three places that send and one that builds it.
   const posts = [...player.matchAll(/postMessage\(([^;]*)\);/g)].map((m) => m[1]);
-  assert.equal(posts.length, 2);
+  assert.equal(posts.length, 3);
   assert.match(posts[0], /\{ type: 'repolapse-ended', name: state\.info\.name \}/);
-  assert.match(posts[1], /^message, '\*'$/);
-  assert.match(player, /const message = \{ type: 'repolapse-options' \};\n\s*for \(const group of Object\.keys\(choices\)\) message\[group\] = params\[group\];/);
+  assert.match(posts[1], /^optionsMessage\(\), '\*'$/);
+  assert.match(posts[2], /^optionsMessage\(\), '\*'$/);
+  const build = player.match(/function optionsMessage\(\) \{([\s\S]*?)\n\}/)[1];
+  assert.match(build, /const message = \{ type: 'repolapse-options' \};\n\s*for \(const group of Object\.keys\(choices\)\) message\[group\] = params\[group\];/);
+  assert.deepEqual([...build.matchAll(/message\.(\w+) =/g)].map((m) => m[1]), ['style', 'pace', 'duration']);
 });
 
 test('the page does not try to keep itself out of a frame', () => {

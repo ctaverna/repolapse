@@ -33,8 +33,18 @@ const (
 	MaxPatternLen = 100
 	MaxNameLen    = 100
 
-	DefaultDuration = 60.0
-	DefaultFPS      = 24
+	DefaultFPS = 24
+)
+
+// The length and the pace of a link that has a start time `t` and does not
+// say its own. They are the defaults of the links written before the
+// automatic length and pace existed (60 seconds, and the only schedule there
+// was), kept so that an old link shows the same moment at the same `t`. They
+// are not the defaults of the program (replay.DefaultPacing) and do not change
+// with it. A `duration` or a `pace` in the link always wins, each on its own.
+const (
+	LinkStartDuration             = 60.0
+	LinkStartPace     replay.Pace = replay.PaceCommits
 )
 
 // The styles, as the address of the page names them.
@@ -103,6 +113,12 @@ type Info struct {
 	Steps      int
 	Frames     int
 	FPS        int
+	// Seconds is the length of the replay, without the held last picture, and
+	// Pace the pace in use (commits or time, never auto). AutoDuration and
+	// AutoPace tell which of them was chosen by auto.
+	Seconds                float64
+	Pace                   string
+	AutoDuration, AutoPace bool
 	// Highlight is the name of the author highlighted: empty when none was
 	// asked for or when it was ignored.
 	Highlight string
@@ -115,6 +131,7 @@ type Info struct {
 // Player holds a loaded replay.
 type Player struct {
 	r    *replay.Replay
+	fps  int
 	h    *history.History // the history on show: filtered, when a filter was given
 	name string
 	cols int
@@ -123,9 +140,19 @@ type Player struct {
 
 // Options say how to play a history. A zero value is the default.
 type Options struct {
-	// Duration is the length of the replay in seconds, FPS the frames a second.
-	Duration float64
-	FPS      int
+	// Duration is the length of the replay in seconds, or AutoDuration to take
+	// it from the history; FPS is the frames a second. Zero Duration without
+	// AutoDuration is the default of the program, but for a link with a start
+	// (HasStart), where it is LinkStartDuration.
+	Duration     float64
+	AutoDuration bool
+	FPS          int
+	// Pace is commits, time or auto, in any case. Empty is the default of
+	// the program, but for a link with a start (HasStart), where it is
+	// LinkStartPace.
+	Pace string
+	// HasStart tells that the link has a start time `t`.
+	HasStart bool
 	// Style is the way to show the history. Empty means "skyline".
 	Style string
 	// Scenery and HUD are lists as the command line takes them (see
@@ -148,10 +175,7 @@ func Load(data []byte, duration float64, fps int) (p *Player, info Info, err err
 // LoadWith is Load with all the options.
 func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	defer recoverTo(&err)
-	duration, fps := o.Duration, o.FPS
-	if duration == 0 {
-		duration = DefaultDuration
-	}
+	fps := o.FPS
 	if fps == 0 {
 		fps = DefaultFPS
 	}
@@ -162,8 +186,17 @@ func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 	if fps < 1 || fps > MaxFPS {
 		return nil, Info{}, fmt.Errorf("fps must be between 1 and %d", MaxFPS)
 	}
-	if math.IsNaN(duration) || !(duration > 0) || duration > MaxDuration {
-		return nil, Info{}, fmt.Errorf("duration must be between 0 and %v seconds", MaxDuration)
+	pacing, err := checkPacing(o.Pace, o.Duration, o.AutoDuration)
+	if err != nil {
+		return nil, Info{}, err
+	}
+	if o.HasStart {
+		if pacing.Duration == 0 && !pacing.AutoDuration {
+			pacing.Duration = LinkStartDuration
+		}
+		if pacing.Pace == "" {
+			pacing.Pace = LinkStartPace
+		}
 	}
 	h, meta, err := histfile.Decode(bytes.NewReader(data), 0)
 	if err != nil {
@@ -176,17 +209,64 @@ func LoadWith(data []byte, o Options) (p *Player, info Info, err error) {
 		notices = append(notices, msg)
 		look.Highlight = ""
 	}
-	frames := replay.FrameCount(duration, fps)
-	r := replay.New(h, meta.Name, frames, fps)
+	res := pacing.Resolve(h, fps)
+	r := replay.New(h, meta.Name, res.Timing, fps)
 	r.SetLook(look)
-	p = &Player{r: r, h: h, name: meta.Name, cols: 120, rows: 40}
-	info = Info{
-		Style: look.Style, Name: meta.Name, URL: meta.URL, Anonymized: meta.Anonymized,
-		Commits: len(h.Commits), Authors: len(h.Authors()), Files: len(h.Files()),
-		Steps: r.Steps(), Frames: frames, FPS: fps,
-		Highlight: look.Highlight, Notices: notices,
-	}
+	p = &Player{r: r, fps: fps, h: h, name: meta.Name, cols: 120, rows: 40}
+	info = p.info(res)
+	info.Name, info.URL, info.Anonymized = meta.Name, meta.URL, meta.Anonymized
+	info.Notices = notices
 	return p, info, nil
+}
+
+// checkPacing reads the pace and the length as the page gives them. A number
+// of seconds must be above zero and at most MaxDuration; zero is the default
+// of the caller. The one place that decides what is refused, for the load and
+// for SetPacing.
+func checkPacing(pace string, duration float64, auto bool) (replay.Pacing, error) {
+	pc, err := replay.ParsePace(pace)
+	if err != nil {
+		return replay.Pacing{}, err
+	}
+	if !auto && (math.IsNaN(duration) || duration < 0 || duration > MaxDuration) {
+		return replay.Pacing{}, fmt.Errorf("duration must be between 0 and %v seconds", MaxDuration)
+	}
+	if auto {
+		duration = 0
+	}
+	return replay.Pacing{Pace: pc, Duration: duration, AutoDuration: auto}, nil
+}
+
+// info is what the page learns about the replay that is on show.
+func (p *Player) info(res replay.Resolved) Info {
+	look := p.r.Look()
+	return Info{
+		Style:   look.Style,
+		Commits: len(p.h.Commits), Authors: len(p.h.Authors()), Files: len(p.h.Files()),
+		Steps: p.r.Steps(), Frames: res.Frames, FPS: p.fps,
+		Seconds: res.Seconds, Pace: string(res.Pace),
+		AutoDuration: res.AutoDuration, AutoPace: res.AutoPace,
+		Highlight: look.Highlight,
+	}
+}
+
+// SetPacing changes the pace and the length of the replay on show, with the
+// values Options takes (an empty pace and a zero length are the defaults of
+// the program) and the limits the load applies. The history is not read again:
+// the schedule is built again from the one that is kept. It refuses what
+// LoadWith refuses, and then the replay is as it was. The replay starts again
+// from the first frame; the page keeps its place as a share of the length.
+func (p *Player) SetPacing(pace string, duration float64, auto bool) (info Info, err error) {
+	defer recoverTo(&err)
+	pacing, err := checkPacing(pace, duration, auto)
+	if err != nil {
+		return Info{}, err
+	}
+	res := pacing.Resolve(p.h, p.fps)
+	p.r.SetTiming(res.Timing)
+	info = p.info(res)
+	info.Name = p.name
+	return info, nil
 }
 
 // filtered applies the filters to the history. A list over a limit is

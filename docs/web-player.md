@@ -20,7 +20,8 @@ file in a public GitHub repository works.
 | In the link | Meaning | Default |
 |---|---|---|
 | `src` | the file to load | none: the page asks for one |
-| `duration` | length of the replay, in seconds (0.1 to 600) | 60 |
+| `duration` | length of the replay: a number of seconds (0.1 to 600), or `auto` to take it from the history (see below). Any other value is ignored | `auto` (60 with `t`) |
+| `pace` | how screen time is shared among the commits: `commits`, `time` or `auto`, as `--pace` takes it (see below). An unknown value is ignored, and the player says so | `auto` (`commits` with `t`) |
 | `fps` | frames per second (1 to 60) | 24 |
 | `scenery` | what is drawn besides the data: `all`, `none`, or a list of the style's own, as `--scenery` takes it (see the README) | all |
 | `hud` | which panels, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` | header,board,calendar,ticker |
@@ -34,6 +35,27 @@ file in a public GitHub repository works.
 | `font=N` | the font size, in pixels, to start from (8 to 40): a smaller font gives more cells and a sharper picture | 16 |
 | `controls=1` | with `embed=1`: the whole bar (play, start, position, time, full screen) instead of the play button only | off |
 | `options=1` | with `embed=1`: also the button of the panel of choices | off |
+
+## Pace and length
+
+`pace` and `duration` are applied by the same code as `--pace` and `--duration` of the command line
+(see the README, "Pace and length"). With `commits` every commit gets the same screen time, with
+`time` screen time follows the dates (a long silence is cut short), and `auto` picks one of the two
+for the history. `duration=auto` takes the length from the history, between 10 and 120 seconds. Both
+are worked out on the history that is left after the filters. The held last picture is not counted
+in the length.
+
+- **Links with `t`.** The start `t` is in seconds from the start of the replay, so it names the
+  same moment only if the length and the pace are the ones the link was written with. A link
+  written before `auto` existed played 60 seconds, with the pace by commit. So a link with `t` and
+  no valid `duration` plays 60 seconds, and a link with `t` and no valid `pace` plays by commit,
+  each on its own, whether or not the link has the other. A `duration` or a `pace` in the link always
+  wins. A link without `t` gets `auto` for both.
+- **What is on show.** The time in the bar has a tooltip, and a text for screen readers, that
+  gives the length and the pace and says which of them came from `auto`, for example
+  `Length 49 seconds, chosen automatically. Pace by date, chosen automatically.` The panel has
+  the same in one line. The box of messages at the top is not used for this: it is for what was
+  left out.
 
 ## Filters and highlight
 
@@ -64,11 +86,20 @@ it is in the history file:
 
 The gear button opens a panel of small switches, of the same size for every style. On top, the
 panels, the same for every style: header, authors, calendar, ticker and the summary at the end.
-Then the style: skyline, treemap or petri; choosing another one keeps the panels and the place in
+Then the pace and length (below), then the style: skyline, treemap or petri; choosing another one keeps the panels and the place in
 the replay, and turns on all the scenery of the new style. At the bottom, the scenery of the
 style on show (for the city trees, weather and traffic). A switch takes effect at once, the replay goes on from where it is,
 and the address changes to say what differs from the default, so the link can be shared. The
 panel is made from what the program says can be switched for the style. Inside a frame (`embed=1`) it is offered only with `options=1` (see below).
+
+**Pace and length.** The pace has three choices: By commit, By date and Automatic. The length is a
+list: Automatic, 15, 30, 60, 120 and 300 seconds, with the number of the link added when it is
+another one. Under them one line says what is on show, for example
+`49 s, by date (both chosen automatically)`. A choice is applied at once, without reading the
+history file again, as the switches are, and the place in the replay is kept as a share of its
+length. Each choice is written into the address, also when it is the default (`pace=auto`,
+`duration=auto`), so that a `t` left in the address cannot be read as 60 seconds or as the pace by
+commit.
 
 Keys: space plays and pauses, left and right move one second, `Home` goes to the start, `f` is
 full screen. A click or a tap on the picture plays and pauses. When the system asks for reduced
@@ -86,7 +117,7 @@ with `postMessage`, so that the page can go on to the next one.
 
 With `options=1` the frame also shows the gear button. The address that changes is the frame's, which
 the visitor does not see, so each change is also sent to the page that holds it:
-`{type: "repolapse-options", scenery: LIST, hud: LIST}`, with an empty list for the default. The
+`{type: "repolapse-options", scenery: LIST, hud: LIST, style: NAME, pace: PACE, duration: LENGTH}`, with an empty value for one that is not in the address. The
 page can put them in the address of the next replay it loads, so the choices carry over.
 
 ## What it will and will not do

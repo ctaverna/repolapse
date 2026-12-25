@@ -80,7 +80,7 @@ func TestLoadAppliesTheFilters(t *testing.T) {
 		if info.Commits >= len(h.Commits) {
 			t.Errorf("%s: the filter left every commit", name)
 		}
-		r := replay.New(want, "demo", info.Frames, info.FPS)
+		r := replay.New(want, "demo", replay.Timing{Frames: info.Frames}, info.FPS)
 		r.SetLook(replay.DefaultLook())
 		r.SetSize(80, 24)
 		if got := grid(t, p, 50); !equalCells(got, r.Grid(50).Cells) {

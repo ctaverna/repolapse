@@ -50,7 +50,7 @@ func TestFrameCount(t *testing.T) {
 }
 
 func TestStepsAreFramesAndHeldFrames(t *testing.T) {
-	r := New(cityRepo(t), "demo", 60, 12)
+	r := New(cityRepo(t), "demo", Timing{Frames: 60}, 12)
 	if r.Frames() != 60 || r.Steps() <= 60 {
 		t.Errorf("frames %d, steps %d", r.Frames(), r.Steps())
 	}
@@ -59,8 +59,8 @@ func TestStepsAreFramesAndHeldFrames(t *testing.T) {
 // A jump gives the picture that playing every frame gives.
 func TestJumpEqualsFrameByFrame(t *testing.T) {
 	h := cityRepo(t)
-	slow := New(h, "demo", 60, 12)
-	fast := New(h, "demo", 60, 12)
+	slow := New(h, "demo", Timing{Frames: 60}, 12)
+	fast := New(h, "demo", Timing{Frames: 60}, 12)
 	for _, step := range []int{1, 7, 30, 31, 59, 60, 61} {
 		step = min(step, slow.Steps())
 		var want uint64
@@ -78,19 +78,19 @@ func TestJumpEqualsFrameByFrame(t *testing.T) {
 // Going back gives the picture of a fresh run.
 func TestGoingBackEqualsAFreshRun(t *testing.T) {
 	h := cityRepo(t)
-	r := New(h, "demo", 60, 12)
+	r := New(h, "demo", Timing{Frames: 60}, 12)
 	r.Grid(55)
 	for _, step := range []int{20, 3, 1, 40, 10} {
 		got := r.Grid(step).Hash()
-		if want := New(h, "demo", 60, 12).Grid(step).Hash(); got != want {
+		if want := New(h, "demo", Timing{Frames: 60}, 12).Grid(step).Hash(); got != want {
 			t.Errorf("step %d after going back differs from a fresh run", step)
 		}
 	}
 }
 
 func TestStepOutsideTheRangeIsMovedIn(t *testing.T) {
-	r := New(cityRepo(t), "demo", 60, 12)
-	first := New(cityRepo(t), "demo", 60, 12).Grid(1).Hash()
+	r := New(cityRepo(t), "demo", Timing{Frames: 60}, 12)
+	first := New(cityRepo(t), "demo", Timing{Frames: 60}, 12).Grid(1).Hash()
 	if r.Grid(-5).Hash() != first || r.Grid(0).Hash() != first {
 		t.Errorf("a step before the first is not the first")
 	}
@@ -101,7 +101,7 @@ func TestStepOutsideTheRangeIsMovedIn(t *testing.T) {
 }
 
 func TestSizeChangeKeepsTheReplayGoing(t *testing.T) {
-	r := New(cityRepo(t), "demo", 60, 12)
+	r := New(cityRepo(t), "demo", Timing{Frames: 60}, 12)
 	r.SetSize(100, 30)
 	a := r.Grid(30)
 	if a.W != 100 || a.H != 30 {
@@ -126,7 +126,7 @@ func TestSeekBackOnGo(t *testing.T) {
 		t.Skip("REPOLAPSE_TEST_GO_REPO is not set")
 	}
 	h := load(t, repo)
-	r := New(h, "go", 720, 12)
+	r := New(h, "go", Timing{Frames: 720}, 12)
 	start := time.Now()
 	r.Grid(r.Steps())
 	t.Logf("to the last step: %v", time.Since(start).Round(time.Millisecond))
@@ -139,7 +139,7 @@ func TestSeekBackOnGo(t *testing.T) {
 }
 
 func TestSummary(t *testing.T) {
-	r := New(cityRepo(t), "demo", 60, 12)
+	r := New(cityRepo(t), "demo", Timing{Frames: 60}, 12)
 	r.Grid(r.Steps())
 	got := Summary("demo", r.Scene())
 	if !strings.HasPrefix(got, "demo: 8 commits, 2 authors, ") || !strings.HasSuffix(got, " buildings.") {

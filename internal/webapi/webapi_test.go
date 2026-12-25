@@ -57,11 +57,18 @@ func TestLoadGivesTheNumbers(t *testing.T) {
 	}
 }
 
+// The default is the one of the program: the length and the pace come from
+// the history (replay.DefaultPacing), at 24 frames per second.
 func TestDefaults(t *testing.T) {
-	_, data := sample(t, false)
+	h, data := sample(t, false)
 	_, info, err := Load(data, 0, 0)
-	if err != nil || info.Frames != 1440 || info.FPS != 24 {
-		t.Errorf("%+v, %v", info, err)
+	want := replay.DefaultPacing.Resolve(h, DefaultFPS)
+	if err != nil || info.FPS != 24 || info.Frames != want.Frames || info.Seconds != want.Seconds ||
+		info.Pace != string(want.Pace) || !info.AutoDuration || !info.AutoPace {
+		t.Errorf("%+v, %v (want %+v)", info, err, want)
+	}
+	if info.Seconds != 10 || info.Frames != 240 {
+		t.Errorf("a history of %d commits should get the shortest length: %v s, %d frames", len(h.Commits), info.Seconds, info.Frames)
 	}
 }
 
@@ -122,7 +129,7 @@ func TestRenderEqualsTheTerminalPicture(t *testing.T) {
 				t.Fatalf("%v step %d: %dx%d, %v", size, step, cols, rows, err)
 			}
 			// The terminal's way, as `repolapse snapshot` does it.
-			city := replay.Build(h, "demo", 120, 12)
+			city := replay.Build(h, "demo", replay.Timing{Frames: 120}, 12)
 			city.SetLayout(skyline.NewLayout(size[0], size[1]))
 			for f := 1; f <= step; f++ {
 				city.Update(f)

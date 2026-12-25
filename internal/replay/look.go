@@ -149,12 +149,12 @@ func (l Look) WithSummary() Look {
 	return l
 }
 
-// Build makes the scene of a history in this look: frames frames at fps frames
-// a second, with name in the header (not set when empty). A highlight that no
+// Build makes the scene of a history in this look: the frames and the pace of
+// timing, at fps frames a second, with name in the header (not set when empty). A highlight that no
 // author has is left off: callers that must refuse it use Check first.
-func (l Look) Build(h *history.History, name string, frames, fps int) scene.Scene {
+func (l Look) Build(h *history.History, name string, timing Timing, fps int) scene.Scene {
 	if l.IsMap() {
-		m := territory.New(plan.Build(h, 0), h, skyline.Schedule(h.Commits, frames), fps, l.shape())
+		m := territory.New(plan.Build(h, 0), h, timing.Schedule(h.Commits), fps, l.shape())
 		if name != "" {
 			m.SetName(name)
 		}
@@ -163,7 +163,7 @@ func (l Look) Build(h *history.History, name string, frames, fps int) scene.Scen
 		m.SetHighlight(l.highlighted(h)...)
 		return m
 	}
-	c := Build(h, name, frames, fps)
+	c := Build(h, name, timing, fps)
 	c.SetScenery(l.Scenery)
 	c.SetHUD(l.HUD)
 	c.SetHighlight(l.highlighted(h)...)

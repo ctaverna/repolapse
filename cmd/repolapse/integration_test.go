@@ -32,7 +32,9 @@ func TestGoHistoryPlain(t *testing.T) {
 	repo := goRepo(t)
 	var out, errOut bytes.Buffer
 	start := time.Now()
-	code := runWith([]string{"--plain", repo, "--until", goUntil}, &out, &errOut)
+	// The length, the frame rate and the pace are named: the defaults are auto
+	// for the length and the pace, and 24 frames per second.
+	code := runWith([]string{"--plain", repo, "--until", goUntil, "--duration", "60", "--fps", "12", "--pace", "commits"}, &out, &errOut)
 	t.Logf("replayed in %v", time.Since(start).Round(time.Millisecond))
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
@@ -59,7 +61,9 @@ func TestGoHistoryPlain(t *testing.T) {
 // in repolapse-lab, under benchmarks/2026-12-ergo-open-weight/harness).
 //
 // The checker starts the program as `uv run skyline.py ARGS`. A stand-in
-// `uv` script on the PATH drops the first two arguments and runs repolapse.
+// `uv` script on the PATH drops the first two arguments and runs repolapse,
+// with the length and the pace of the schedule the checker was written for
+// (60 seconds, `commits`) in front, so that an argument of the checker wins.
 func TestGoHistoryReferenceChecker(t *testing.T) {
 	repo := goRepo(t)
 	checker := os.Getenv("REPOLAPSE_CHECK_PLAIN")
@@ -79,7 +83,7 @@ func TestGoHistoryReferenceChecker(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	uv := "#!/bin/sh\nshift 2\nexec '" + bin + "' \"$@\"\n"
+	uv := "#!/bin/sh\nshift 2\nexec '" + bin + "' --duration 60 --pace commits \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "uv"), []byte(uv), 0o755); err != nil {
 		t.Fatal(err)
 	}

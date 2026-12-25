@@ -64,7 +64,7 @@ func TestMapStylesReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := New(h, "demo", 60, 12)
+		r := New(h, "demo", Timing{Frames: 60}, 12)
 		r.SetLook(l)
 		r.SetSize(80, 24)
 		if r.City() != nil {
@@ -123,7 +123,7 @@ func TestLookBuildHighlight(t *testing.T) {
 			t.Fatal(err)
 		}
 		colorOf := func(l Look, author string) cell.RGB {
-			switch s := l.Build(h, "", 3, 10).(type) {
+			switch s := l.Build(h, "", Timing{Frames: 3}, 10).(type) {
 			case *skyline.City:
 				return s.Color(author)
 			case *territory.Map:
@@ -174,7 +174,7 @@ func TestLookBuildHighlightTwoSpellings(t *testing.T) {
 		l := plain
 		l.Highlight = " VICTOR felder "
 		colorOf := func(l Look, author string) cell.RGB {
-			switch s := l.Build(h, "", 6, 10).(type) {
+			switch s := l.Build(h, "", Timing{Frames: 6}, 10).(type) {
 			case *skyline.City:
 				return s.Color(author)
 			case *territory.Map:

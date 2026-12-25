@@ -2,7 +2,6 @@
 // so they can be tested on their own.
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
-export const DEFAULT_DURATION = 60;
 export const DEFAULT_FPS = 24;
 export const MAX_DURATION = 600;
 export const MAX_FPS = 60;
@@ -18,6 +17,24 @@ function number(value, fallback, min, max, integer) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < min || n > max) return fallback;
   return integer ? Math.round(n) : n;
+}
+
+// The length: 'auto', a number of seconds within the limits, or null when the
+// address has none or it is not valid. The default is the program's, not held here.
+function durationOf(value) {
+  if (value === null) return null;
+  if (value.trim().toLowerCase() === 'auto') return 'auto';
+  return number(value, null, 0.1, MAX_DURATION, false);
+}
+
+// The pace the program takes. An unknown one is left out, with a warning.
+export const PACES = ['commits', 'time', 'auto'];
+function paceOf(value, warnings) {
+  const text = (value || '').trim().toLowerCase();
+  if (text === '') return null;
+  if (PACES.includes(text)) return text;
+  warnings.push('The pace was ignored: use commits, time or auto.');
+  return null;
 }
 
 // A list such as "trees,traffic": letters, commas and spaces only. The program
@@ -67,7 +84,12 @@ export function parseParams(search) {
   const warnings = [];
   return {
     src: q.get('src') || '',
-    duration: number(q.get('duration'), DEFAULT_DURATION, 0.1, MAX_DURATION, false),
+    // The length and the pace are null when the address has none: the program
+    // holds the defaults. hasStart tells that the address has a start time `t`,
+    // for which the program keeps the length and the pace of the older links.
+    duration: durationOf(q.get('duration')),
+    pace: paceOf(q.get('pace'), warnings),
+    hasStart: q.has('t'),
     fps: number(q.get('fps'), DEFAULT_FPS, 1, MAX_FPS, true),
     style: /^[a-z]{1,20}$/.test(q.get('style') || '') ? q.get('style') : '',
     scenery: list(q.get('scenery')),
@@ -83,6 +105,38 @@ export function parseParams(search) {
     highlight: nameOf('highlight', q.get('highlight'), warnings),
     warnings,
   };
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * What the length and the pace are, in words, for the control bar and the
+ * panel. info is what the program says (seconds, pace, autoDuration, autoPace).
+ * Returns {line, description}: the line for the panel, and the sentence for the
+ * tooltip and for screen readers. Only a part that came from auto says so.
+ */
+export function describePacing(info) {
+  const seconds = Number(info.seconds.toFixed(1));
+  const way = info.pace === 'time' ? 'by date' : 'by commit';
+  let line = `${seconds} s, ${way}`;
+  if (info.autoDuration && info.autoPace) line += ' (both chosen automatically)';
+  else if (info.autoDuration) line = `${seconds} s (chosen automatically), ${way}`;
+  else if (info.autoPace) line += ' (chosen automatically)';
+  const auto = ', chosen automatically';
+  const description = `Length ${plural(seconds, 'second')}${info.autoDuration ? auto : ''}. ` +
+    `Pace ${way}${info.autoPace ? auto : ''}.`;
+  return { line, description };
+}
+
+/**
+ * The step to go to when the replay changes length: the same share of the
+ * frames, or the same place in the held picture. Steps count from 1.
+ */
+export function keepPlace(step, oldFrames, newFrames, newSteps) {
+  let s;
+  if (step <= oldFrames) s = Math.max(1, Math.round((step / oldFrames) * newFrames));
+  else s = newFrames + (step - oldFrames);
+  return Math.min(Math.max(s, 1), newSteps);
 }
 
 /**
