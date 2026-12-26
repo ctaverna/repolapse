@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The variables that tell the stand-in what to do.
@@ -159,7 +160,10 @@ func run(mode string, args []string) int {
 		fmt.Fprint(os.Stderr, "\x1b[31mboom\x1b[0m: bad \x07thing\r\nsecond line \u202e here\n")
 		return 1
 	case Hang:
-		select {}
+		// Not select {}: with nothing else running, Go ends that as a deadlock on
+		// some systems. The limit keeps a run that nobody killed from staying.
+		time.Sleep(time.Minute)
+		return 1
 	case Noisy, NoisyFail:
 		chunk := strings.Repeat("noise noise noise noise noise noise noise noise noise noise\n", 16)
 		for i := 0; i < 1100; i++ {
