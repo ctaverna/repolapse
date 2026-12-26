@@ -57,17 +57,18 @@ func historyFile(t *testing.T, h *history.History) string {
 	return path
 }
 
-// record runs the command and gives the standard output, the standard error
+// terminal runs the command and gives the standard output, the standard error
 // and the exit status.
-func record(t *testing.T, args ...string) (string, string, int) {
+func terminal(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
-	return recordCtx(t, context.Background(), args...)
+	return terminalCtx(t, context.Background(), args...)
 }
 
-func recordCtx(t *testing.T, ctx context.Context, args ...string) (string, string, int) {
+// terminalCtx runs the command with the context that says when to stop.
+func terminalCtx(t *testing.T, ctx context.Context, args ...string) (string, string, int) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code := recordWith(ctx, args, &out, &errOut)
+	code := terminalWith(func() (context.Context, context.CancelFunc) { return ctx, func() {} }, args, &out, &errOut)
 	return out.String(), errOut.String(), code
 }
 
@@ -108,10 +109,10 @@ func decodeFile(t *testing.T, path string) (*stdgif.GIF, []*image.RGBA) {
 	return g, shown
 }
 
-func TestRecordWritesAGIFOfTheReplay(t *testing.T) {
+func TestSaveWritesAGIFOfTheReplay(t *testing.T) {
 	src := historyFile(t, recordHistory(12, 80))
 	out := filepath.Join(t.TempDir(), "demo.gif")
-	stdout, stderr, code := record(t, "-o", out, "--duration", "3", "--fps", "4", "--pace", "commits", "--style", "treemap", src)
+	stdout, stderr, code := terminal(t, "-o", out, "--duration", "3", "--fps", "4", "--pace", "commits", "--style", "treemap", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -215,13 +216,13 @@ func worstDifference(a, b *image.RGBA) int {
 	return worst
 }
 
-func TestRecordGivesTheSameBytesTwice(t *testing.T) {
+func TestSaveGivesTheSameBytesTwice(t *testing.T) {
 	src := historyFile(t, recordHistory(15, 100))
 	dir := t.TempDir()
 	var files [][]byte
 	for i := 0; i < 3; i++ {
 		out := filepath.Join(dir, fmt.Sprintf("%d.gif", i))
-		if _, stderr, code := record(t, "-o", out, "--duration", "2", "--fps", "5", "--style", "petri", src); code != 0 {
+		if _, stderr, code := terminal(t, "-o", out, "--duration", "2", "--fps", "5", "--style", "petri", src); code != 0 {
 			t.Fatalf("exit %d: %s", code, stderr)
 		}
 		data, err := os.ReadFile(out)
@@ -235,14 +236,14 @@ func TestRecordGivesTheSameBytesTwice(t *testing.T) {
 	}
 }
 
-func TestRecordSizes(t *testing.T) {
+func TestSaveSizes(t *testing.T) {
 	src := historyFile(t, recordHistory(6, 80))
 	for _, tc := range []struct {
 		size string
 		w, h int
 	}{{"640x384", 640, 384}, {"square", 1080, 1080}, {"720P", 1280, 720}, {"700x400", 700, 400}} {
 		out := filepath.Join(t.TempDir(), "s.gif")
-		if _, stderr, code := record(t, "-o", out, "--duration", "1", "--fps", "2", "--size", tc.size, src); code != 0 {
+		if _, stderr, code := terminal(t, "-o", out, "--duration", "1", "--fps", "2", "--size", tc.size, src); code != 0 {
 			t.Fatalf("--size %s: exit %d: %s", tc.size, code, stderr)
 		}
 		g, shown := decodeFile(t, out)
@@ -252,7 +253,7 @@ func TestRecordSizes(t *testing.T) {
 	}
 }
 
-func TestRecordRefusesWhatItCannotDo(t *testing.T) {
+func TestSaveRefusesWhatItCannotDo(t *testing.T) {
 	src := historyFile(t, recordHistory(4, 80))
 	dir := t.TempDir()
 	gifPath := filepath.Join(dir, "a.gif")
@@ -261,15 +262,15 @@ func TestRecordRefusesWhatItCannotDo(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no -o", []string{src}, "-o is needed"},
-		{"standard output", []string{"-o", "-", src}, "-o -"},
-		{"empty -o", []string{"-o", "", src}, "-o is needed"},
-		{"no extension", []string{"-o", filepath.Join(dir, "a"), src}, ".gif or .mp4"},
-		{"other extension", []string{"-o", filepath.Join(dir, "a.webm"), src}, ".gif or .mp4"},
+		{"standard output", []string{"-o", "-", src}, ".mp4, .gif or .png"},
+		{"empty -o", []string{"-o", "", src}, ".mp4, .gif or .png"},
+		{"no extension", []string{"-o", filepath.Join(dir, "a"), src}, ".mp4, .gif or .png"},
+		{"other extension", []string{"-o", filepath.Join(dir, "a.webm"), src}, ".mp4, .gif or .png"},
+		{"page", []string{"-o", filepath.Join(dir, "a.html"), src}, ".mp4, .gif or .png"},
 		{"no repository", []string{"-o", gifPath}, "usage"},
 		{"two repositories", []string{"-o", gifPath, src, src}, "usage"},
-		{"color", []string{"-o", gifPath, "--color", "none", src}, "flag provided but not defined"},
-		{"plain", []string{"-o", gifPath, "--plain", src}, "flag provided but not defined"},
+		{"color", []string{"-o", gifPath, "--color", "none", src}, "--color works only without -o"},
+		{"plain", []string{"-o", gifPath, "--plain", src}, "--plain works only without -o"},
 		{"size name", []string{"-o", gifPath, "--size", "huge", src}, "--size must look like"},
 		{"size one side", []string{"-o", gifPath, "--size", "800", src}, "--size must look like"},
 		{"size sign", []string{"-o", gifPath, "--size", "+800x448", src}, "--size must look like"},
@@ -292,7 +293,7 @@ func TestRecordRefusesWhatItCannotDo(t *testing.T) {
 		{"filter", []string{"-o", gifPath, "--only", "[", src}, "only"},
 	}
 	for _, tc := range tests {
-		stdout, stderr, code := record(t, tc.args...)
+		stdout, stderr, code := terminal(t, tc.args...)
 		if code != 2 {
 			t.Errorf("%s: exit %d, want 2: %s", tc.name, code, stderr)
 		}
@@ -308,7 +309,7 @@ func TestRecordRefusesWhatItCannotDo(t *testing.T) {
 	}
 }
 
-func TestRecordAcceptsTheLimits(t *testing.T) {
+func TestSaveAcceptsTheLimits(t *testing.T) {
 	src := historyFile(t, recordHistory(4, 80))
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -316,16 +317,16 @@ func TestRecordAcceptsTheLimits(t *testing.T) {
 	} {
 		out := filepath.Join(dir, "l.GIF") // any case
 		a := append([]string{"-o", out, "--duration", "1"}, args...)
-		if _, stderr, code := record(t, append(a, src)...); code != 0 {
+		if _, stderr, code := terminal(t, append(a, src)...); code != 0 {
 			t.Errorf("%v: exit %d: %s", args, code, stderr)
 		}
 	}
 }
 
-func TestRecordAcceptsFlagsAfterTheRepository(t *testing.T) {
+func TestSaveAcceptsFlagsAfterTheRepository(t *testing.T) {
 	src := historyFile(t, recordHistory(4, 80))
 	out := filepath.Join(t.TempDir(), "x.gif")
-	if _, stderr, code := record(t, src, "--duration", "1", "--fps", "2", "-o", out); code != 0 {
+	if _, stderr, code := terminal(t, src, "--duration", "1", "--fps", "2", "-o", out); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if _, err := os.Stat(out); err != nil {
@@ -333,20 +334,20 @@ func TestRecordAcceptsFlagsAfterTheRepository(t *testing.T) {
 	}
 }
 
-func TestRecordKeepsTheOptionsOfTheReplay(t *testing.T) {
+func TestSaveKeepsTheOptionsOfTheReplay(t *testing.T) {
 	// A window does not apply to a history file, a highlight that no author
 	// has is refused: the same as for the other commands.
 	src := historyFile(t, recordHistory(4, 80))
 	out := filepath.Join(t.TempDir(), "x.gif")
-	_, stderr, code := record(t, "-o", out, "--since", "2020-01-01", src)
+	_, stderr, code := terminal(t, "-o", out, "--since", "2020-01-01", src)
 	if code != 1 || !strings.Contains(stderr, "--since") {
 		t.Errorf("--since on a file: exit %d: %s", code, stderr)
 	}
-	_, stderr, code = record(t, "-o", out, "--highlight", "Nobody", src)
+	_, stderr, code = terminal(t, "-o", out, "--highlight", "Nobody", src)
 	if code != 1 || !strings.Contains(stderr, "Nobody") {
 		t.Errorf("--highlight: exit %d: %s", code, stderr)
 	}
-	_, stderr, code = record(t, "-o", out, "--duration", "1", "--fps", "2", "--highlight", "grace", "--hud", "none", "--only", "dir1/**", src)
+	_, stderr, code = terminal(t, "-o", out, "--duration", "1", "--fps", "2", "--highlight", "grace", "--hud", "none", "--only", "dir1/**", src)
 	if code != 0 || !strings.Contains(stderr, "filter:") {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
@@ -355,10 +356,10 @@ func TestRecordKeepsTheOptionsOfTheReplay(t *testing.T) {
 	}
 }
 
-func TestRecordRefusesAPlaceItCannotWriteBeforeReadingTheHistory(t *testing.T) {
+func TestSaveRefusesAPlaceItCannotWriteBeforeReadingTheHistory(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "no-such-folder", "a.gif")
-	_, stderr, code := record(t, "-o", missing, filepath.Join(dir, "no-such-history"))
+	_, stderr, code := terminal(t, "-o", missing, filepath.Join(dir, "no-such-history"))
 	if code != 1 || !strings.Contains(stderr, "does not exist") || strings.Contains(stderr, "no-such-history") {
 		t.Errorf("missing folder: exit %d: %s", code, stderr)
 	}
@@ -366,7 +367,7 @@ func TestRecordRefusesAPlaceItCannotWriteBeforeReadingTheHistory(t *testing.T) {
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, stderr, code = record(t, "-o", folder, filepath.Join(dir, "no-such-history"))
+	_, stderr, code = terminal(t, "-o", folder, filepath.Join(dir, "no-such-history"))
 	if code != 1 || !strings.Contains(stderr, "is a folder") || strings.Contains(stderr, "no-such-history") {
 		t.Errorf("a folder: exit %d: %s", code, stderr)
 	}
@@ -375,7 +376,7 @@ func TestRecordRefusesAPlaceItCannotWriteBeforeReadingTheHistory(t *testing.T) {
 	}
 }
 
-func TestRecordReplacesAFileAndKeepsItAfterAnError(t *testing.T) {
+func TestSaveReplacesAFileAndKeepsItAfterAnError(t *testing.T) {
 	src := historyFile(t, recordHistory(5, 80))
 	dir := t.TempDir()
 	out := filepath.Join(dir, "demo.gif")
@@ -384,7 +385,7 @@ func TestRecordReplacesAFileAndKeepsItAfterAnError(t *testing.T) {
 	}
 
 	// An error while the history is read: the file is as it was.
-	_, stderr, code := record(t, "-o", out, filepath.Join(dir, "missing.json"))
+	_, stderr, code := terminal(t, "-o", out, filepath.Join(dir, "missing.json"))
 	if code != 1 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -392,7 +393,7 @@ func TestRecordReplacesAFileAndKeepsItAfterAnError(t *testing.T) {
 		t.Errorf("the file was changed: %q", data)
 	}
 	// An error found after the history is read.
-	_, stderr, code = record(t, "-o", out, "--highlight", "Nobody", src)
+	_, stderr, code = terminal(t, "-o", out, "--highlight", "Nobody", src)
 	if code != 1 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -404,7 +405,7 @@ func TestRecordReplacesAFileAndKeepsItAfterAnError(t *testing.T) {
 	}
 
 	// Success replaces it.
-	if _, stderr, code = record(t, "-o", out, "--duration", "1", "--fps", "2", src); code != 0 {
+	if _, stderr, code = terminal(t, "-o", out, "--duration", "1", "--fps", "2", src); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	data, _ := os.ReadFile(out)
@@ -447,7 +448,7 @@ func TestCtrlCStopsAtOnceWithNoFile(t *testing.T) {
 		"while drawing":              &stopsAfter{Context: context.Background(), n: 6},
 		"at the end":                 &stopsAfter{Context: context.Background(), n: 1 + 18},
 	} {
-		stdout, stderr, code := recordCtx(t, ctx, "-o", out, "--duration", "2", "--fps", "4", src)
+		stdout, stderr, code := terminalCtx(t, ctx, "-o", out, "--duration", "2", "--fps", "4", src)
 		if code != exitInterrupted {
 			t.Errorf("%s: exit %d, want 130: %s", name, code, stderr)
 		}
@@ -472,7 +473,7 @@ func TestLongAutoDurationIsCutForAGIF(t *testing.T) {
 	}
 	src := historyFile(t, long)
 	out := filepath.Join(t.TempDir(), "long.gif")
-	_, stderr, code := record(t, "-o", out, "--fps", "2", src)
+	_, stderr, code := terminal(t, "-o", out, "--fps", "2", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -494,7 +495,7 @@ func TestLongAutoDurationIsCutForAGIF(t *testing.T) {
 
 	// A number of seconds is used as it is, even above 20.
 	out = filepath.Join(t.TempDir(), "30.gif")
-	_, stderr, code = record(t, "-o", out, "--fps", "1", "--duration", "30", src)
+	_, stderr, code = terminal(t, "-o", out, "--fps", "1", "--duration", "30", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -512,7 +513,7 @@ func TestLongAutoDurationIsCutForAGIF(t *testing.T) {
 
 	// A history whose auto length is short is left alone.
 	short := historyFile(t, recordHistory(12, 80))
-	_, stderr, code = record(t, "-o", filepath.Join(t.TempDir(), "s.gif"), "--fps", "1", short)
+	_, stderr, code = terminal(t, "-o", filepath.Join(t.TempDir(), "s.gif"), "--fps", "1", short)
 	if code != 0 || strings.Contains(stderr, "limited") || !strings.Contains(stderr, "(auto)") {
 		t.Errorf("exit %d:\n%s", code, stderr)
 	}
@@ -652,7 +653,7 @@ func TestOutputNamesThatAreHostile(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a b.gif", "漢字 ünï.gif", "-dash.gif", "it's [x] {y} $z `w` ;&.gif", ".hidden.gif", "x.gif.gif"} {
 		out := filepath.Join(dir, name)
-		if _, stderr, code := record(t, "-o", out, "--duration", "1", "--fps", "2", src); code != 0 {
+		if _, stderr, code := terminal(t, "-o", out, "--duration", "1", "--fps", "2", src); code != 0 {
 			t.Errorf("%q: exit %d: %s", name, code, stderr)
 			continue
 		}

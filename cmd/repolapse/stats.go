@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"time"
@@ -12,23 +11,26 @@ import (
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
+// statsHelp is what stats says about itself.
+var statsHelp = helpText{
+	usage: "stats [options] REPO",
+	intro: "REPO is a folder, an https:// address or a history file. stats prints the numbers of the history.",
+	more:  "Run \"repolapse stats -h\" for the options.",
+}
+
 // runStats is a development command: it loads a history and prints what it
 // found, to compare with git shortlog and git ls-tree.
 func runStats(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("repolapse stats", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	since, until := dateFlags(fs, "include")
+	fs := newFlagSet("repolapse stats", stderr)
+	since, until := dateFlags(fs)
 	compileFilter := filterFlags(fs)
-	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
-	fs.Usage = func() {
-		printf(stderr, "usage: repolapse stats [options] REPO\n")
-		fs.PrintDefaults()
+	cloneTimeout := cloneFlag(fs)
+	rest, status, done := fs.parse(args, statsHelp, stdout, stderr)
+	if done {
+		return status
 	}
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() != 1 {
-		fs.Usage()
+	if len(rest) != 1 {
+		statsHelp.mistake(stderr)
 		return 2
 	}
 	filter, err := compileFilter()
@@ -37,7 +39,7 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 	}
 
 	start := time.Now()
-	src, err := source.Open(context.Background(), fs.Arg(0), source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter})
+	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter})
 	if err != nil {
 		return loadFailed(stderr, err)
 	}

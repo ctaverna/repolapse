@@ -1,5 +1,7 @@
 # Requirements: recording
 
+Note: `repolapse record` is now `repolapse terminal -o`; see `.kiro/specs/command-tree/`.
+
 Scope: `repolapse record` writes a replay to a video (MP4) or an animated image (GIF). The program
 turns its own grid of characters into pixels; it does not record a terminal. This is phase 3 of
 `.kiro/roadmap.md`.

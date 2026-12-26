@@ -63,6 +63,12 @@ func TestExportFiltersFirst(t *testing.T) {
 	}
 }
 
+// pngPath is a name for a picture, in a folder of its own.
+func pngPath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "x.png")
+}
+
 func TestFilterReport(t *testing.T) {
 	r := exportRepo(t)
 	const line = "filter: 1 of 4 commits, 1 of 13 files\n"
@@ -73,18 +79,20 @@ func TestFilterReport(t *testing.T) {
 	if _, errOut, _ := runCLI(t, "stats", r.Dir); errOut != "" {
 		t.Errorf("stats without a filter says %q", errOut)
 	}
-	// These two say it on a terminal only.
-	for _, args := range [][]string{{"--plain"}, {"snapshot", "--frame", "1"}} {
-		if _, errOut, code := runCLI(t, append(args, "--only", "doc", r.Dir)...); code != 0 || errOut != "" {
-			t.Errorf("%s: exit %d, %q", args[0], code, errOut)
-		}
+	// The text says it on a terminal only; a file always does.
+	if _, errOut, code := runCLI(t, "--plain", "--only", "doc", r.Dir); code != 0 || errOut != "" {
+		t.Errorf("plain: exit %d, %q", code, errOut)
+	}
+	_, errOut, code = runCLI(t, "-o", pngPath(t), "--size", "640x384", "--duration", "1", "--fps", "2", "--only", "doc", r.Dir)
+	if code != 0 || !strings.HasPrefix(errOut, line) {
+		t.Errorf("png: exit %d, %q", code, errOut)
 	}
 }
 
-func TestSnapshotDateOnFilteredCommits(t *testing.T) {
+func TestPictureDateOnFilteredCommits(t *testing.T) {
 	r := exportRepo(t)
 	// The docs are the last commit, on 2 January; without them it ends the day before.
-	args := []string{"snapshot", "--color", "none", "--at", "2001-01-02", r.Dir}
+	args := []string{"-o", pngPath(t), "--size", "640x384", "--at", "2001-01-02", r.Dir}
 	if _, errOut, code := runCLI(t, args...); code != 0 {
 		t.Errorf("whole history: exit %d: %s", code, errOut)
 	}
@@ -96,7 +104,7 @@ func TestSnapshotDateOnFilteredCommits(t *testing.T) {
 
 func TestFilterErrors(t *testing.T) {
 	r := exportRepo(t)
-	for _, cmd := range [][]string{{"--plain"}, {"snapshot", "--frame", "1"}, {"stats"}, {"export"}} {
+	for _, cmd := range [][]string{{"--plain"}, {"-o", pngPath(t), "--size", "640x384"}, {"stats"}, {"export"}} {
 		for _, tc := range []struct {
 			args []string
 			code int

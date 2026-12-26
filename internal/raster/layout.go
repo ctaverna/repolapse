@@ -1,5 +1,5 @@
 // Package raster turns the grid of characters of a replay into pixels, for
-// the files `repolapse record` writes. It draws block and line characters as
+// the files `repolapse terminal -o` writes. It draws block and line characters as
 // rectangles, as the web player does, and every other character with a
 // built-in font.
 //

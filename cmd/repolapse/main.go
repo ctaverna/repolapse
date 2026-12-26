@@ -2,10 +2,7 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"flag"
-	"fmt"
 	"io"
 	"os"
 	"runtime/debug"
@@ -15,12 +12,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/ctaverna/repolapse/internal/history"
-	tcolor "github.com/ctaverna/repolapse/internal/out/term"
-	"github.com/ctaverna/repolapse/internal/plain"
-	"github.com/ctaverna/repolapse/internal/replay"
-	"github.com/ctaverna/repolapse/internal/scene"
-	"github.com/ctaverna/repolapse/internal/scene/territory"
-	"github.com/ctaverna/repolapse/internal/source"
 )
 
 // version is overridden at build time, by the release build:
@@ -56,164 +47,79 @@ func run(args []string) int {
 	return runWith(args, os.Stdout, os.Stderr)
 }
 
+// A command is one of the words that can come first on the command line.
+type command struct {
+	name    string
+	summary string
+	run     func(args []string, stdout, stderr io.Writer) int
+}
+
+// commands are the commands, in the order the help lists them. A first
+// argument that is none of them, nor help, is the first of the arguments of
+// terminal: repolapse REPO is repolapse terminal REPO.
+var commands = []command{
+	{"terminal", "play the history in the terminal, or save it with -o (the default command)", runTerminal},
+	{"export", "write the history to a file (JSON, or .gz)", runExport},
+	{"stats", "print the numbers of a history", runStats},
+}
+
 func runWith(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "stats" {
-		return runStats(args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "help":
+			return runHelp(args[1:], stdout, stderr)
+		case "-h", "-help", "--help":
+			printGeneralHelp(stdout)
+			return 0
+		}
+		for _, c := range commands {
+			if c.name == args[0] {
+				return c.run(args[1:], stdout, stderr)
+			}
+		}
 	}
-	if len(args) > 0 && args[0] == "export" {
-		return runExport(args[1:], stdout, stderr)
-	}
-	if len(args) > 0 && args[0] == "record" {
-		return runRecord(args[1:], stdout, stderr)
-	}
-	if len(args) > 0 && args[0] == "snapshot" {
-		return runSnapshot(args[1:], stdout, stderr)
-	}
+	return runTerminal(args, stdout, stderr)
+}
 
-	fs := flag.NewFlagSet("repolapse", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	showVersion := fs.Bool("version", false, "print the version and exit")
-	since, until := dateFlags(fs, "replay")
-	compileFilter := filterFlags(fs)
-	paceOpts := paceFlags(fs)
-	fps := fs.Int("fps", defaultFPS, "frames per second")
-	plainMode := fs.Bool("plain", false, "print the frames as text instead of drawing them (also when the output is not a terminal)")
-	color := fs.String("color", "auto", "colours: auto, truecolor, 256, 16 or none")
-	styleFlag, sceneryFlag, hudFlag, highlightFlag := lookFlags(fs)
-	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
-	fs.Usage = func() {
-		printf(stderr, "usage: repolapse [options] REPO\n")
-		printf(stderr, "       repolapse COMMAND [options] SOURCE\n\n")
-		printf(stderr, "REPO is a folder, an https:// address, or a history file.\n\n")
-		printf(stderr, "commands (repolapse COMMAND -h shows the options of each):\n")
-		printf(stderr, "  export    write the history of a repository to a file (JSON, or .gz)\n")
-		printf(stderr, "  stats     print numbers about a history\n")
-		printf(stderr, "  snapshot  print one frame, with colours\n")
-		printf(stderr, "  record    write the replay to a GIF or an MP4 file\n\n")
-		printf(stderr, "options of the replay:\n")
-		fs.PrintDefaults()
-	}
-	rest, err := parseInterspersed(fs, args)
-	if err != nil {
-		return 2
-	}
-	if *showVersion {
-		printf(stdout, "repolapse %s\n", versionString())
+// runHelp prints the general help, or the options of the command named.
+func runHelp(args []string, stdout, stderr io.Writer) int {
+	switch len(args) {
+	case 0:
+		printGeneralHelp(stdout)
 		return 0
-	}
-	if len(rest) != 1 {
-		fs.Usage()
-		return 2
-	}
-	if *fps < 1 {
-		printf(stderr, "repolapse: --fps must be at least 1\n")
-		return 2
-	}
-	pacing, err := paceOpts()
-	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		return 2
-	}
-	if !validDuration(pacing) {
-		printf(stderr, "repolapse: --duration must be positive\n")
-		return 2
-	}
-
-	if _, err := tcolor.ParseMode(*color, os.Getenv, false); err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		return 2
-	}
-	look, err := replay.ParseLook(*styleFlag, *sceneryFlag, *hudFlag)
-	if err != nil {
-		printf(stderr, "repolapse: %v\n", err)
-		return 2
-	}
-	look.Highlight = *highlightFlag
-	filter, err := compileFilter()
-	if err != nil {
-		return badFilter(stderr, err)
-	}
-	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter}
-	if f, ok := stdout.(*os.File); ok && !*plainMode && isTerminal(stdout) {
-		return runPlay(rest[0], opts, pacing, *fps, *color, look, f, stderr)
-	}
-	return runPlain(rest[0], opts, pacing, *fps, look, stdout, stderr)
-}
-
-// runPlain loads a history and prints its frames as text.
-func runPlain(repo string, opts source.Options, pacing replay.Pacing, fps int, look replay.Look, stdout, stderr io.Writer) int {
-	src, err := source.Open(context.Background(), repo, opts)
-	if err != nil {
-		return loadFailed(stderr, err)
-	}
-	defer func() { _ = src.Close() }()
-	if isTerminal(stderr) {
-		reportFilter(stderr, src.Filtered)
-	}
-	h := src.History
-	if err := look.Check(h); err != nil {
-		return loadFailed(stderr, err)
-	}
-	resolved := pacing.Resolve(h, fps)
-	if isTerminal(stderr) {
-		reportPacing(stderr, resolved)
-	}
-	if look.IsMap() {
-		err = plain.WriteMap(stdout, look.Build(h, "", resolved.Timing, fps).(*territory.Map), resolved.Frames)
-	} else {
-		err = plain.Write(stdout, replay.Build(h, "", resolved.Timing, fps), resolved.Frames)
-	}
-	if err != nil {
-		// A closed pipe (`| head`) is not worth a message.
-		if !errors.Is(err, io.ErrClosedPipe) && !isBrokenPipe(err) {
-			printf(stderr, "repolapse: %v\n", err)
+	case 1:
+		if args[0] == "help" {
+			printGeneralHelp(stdout)
+			return 0
 		}
-		return 1
-	}
-	return 0
-}
-
-// dateFormats says what --since and --until take.
-const dateFormats = "\nany date git log takes: 2012-03-29, 2012-03-29T18:00:00, 2012-03-29T18:00:00+02:00, \"2 years ago\"" +
-	"\n(git gives a date alone the time of day it is now: add T00:00:00 for the start of the day)"
-
-// dateFlags adds --since and --until; verb is what is done with the commits
-// ("replay", "include").
-func dateFlags(fs *flag.FlagSet, verb string) (since, until *string) {
-	since = fs.String("since", "", "first commit `date` to "+verb+dateFormats)
-	until = fs.String("until", "", "last commit `date` to "+verb+" (see -since)")
-	return since, until
-}
-
-// lookFlags adds the options that choose how the replay is drawn. Their
-// default is empty: the default of the style.
-func lookFlags(fs *flag.FlagSet) (style, scenery, hud, highlight *string) {
-	style = fs.String("style", "", "how to show the history: "+strings.Join(replay.Styles, ", ")+" (default skyline)")
-	usage := "what to draw besides the data: all, none, or a list of the style's own (default all):"
-	for _, s := range replay.Styles {
-		usage += fmt.Sprintf("\n  %-8s %s", s, strings.Join(replay.SceneryNames(s), ", "))
-	}
-	scenery = fs.String("scenery", "", usage)
-	hud = fs.String("hud", "", "which panels to draw, for every style: all, none, or a list of "+strings.Join(scene.PanelNames, ", ")+" (default all but summary)")
-	highlight = fs.String("highlight", "", "draw the author called `NAME` in their colour and the others in grey, for every style\n(whole name, any case, as in the history; has no visible effect with --color none)")
-	return style, scenery, hud, highlight
-}
-
-// parseInterspersed parses flags that may come before, between or after the
-// positional arguments, as in `repolapse REPO --until DATE`.
-func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
+		for _, c := range commands {
+			if c.name == args[0] {
+				return c.run([]string{"-h"}, stdout, stderr)
+			}
 		}
-		args = fs.Args()
-		if len(args) == 0 {
-			return positional, nil
-		}
-		positional = append(positional, args[0])
-		args = args[1:]
 	}
+	printf(stderr, "repolapse: no command called %s\nusage: repolapse help [COMMAND]\n", truncateText(strings.Join(args, " "), 40))
+	return 2
+}
+
+// printGeneralHelp prints what fits in a screen: the commands, some examples
+// and the way to the options.
+func printGeneralHelp(w io.Writer) {
+	printf(w, "repolapse replays the history of a Git repository.\n\n")
+	printf(w, "usage: repolapse [terminal] [options] REPO\n")
+	printf(w, "       repolapse COMMAND [options] REPO\n\n")
+	printf(w, "commands:\n")
+	for _, c := range commands {
+		printf(w, "  %-9s %s\n", c.name, c.summary)
+	}
+	printf(w, "  %-9s %s\n\n", "help", "show this help, or the options of a command")
+	printf(w, "examples:\n")
+	printf(w, "  repolapse .                       play the history of this folder\n")
+	printf(w, "  repolapse -o history.mp4 .        save it as a video (needs ffmpeg); .gif needs nothing\n")
+	printf(w, "  repolapse -o end.png .            save the picture that stays at the end\n")
+	printf(w, "  repolapse export -o h.json.gz URL write a history to a file\n\n")
+	printf(w, "REPO is a folder, an https:// address or a history file. A folder with the name of a\n")
+	printf(w, "command is given as a path (./terminal). repolapse COMMAND -h shows the options.\n")
 }
 
 // isTerminal reports whether w is a terminal.

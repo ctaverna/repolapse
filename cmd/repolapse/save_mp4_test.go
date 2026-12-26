@@ -39,7 +39,7 @@ func TestMP4NeedsFFmpegBeforeAnythingElse(t *testing.T) {
 	missing := filepath.Join(dir, "no-such-history")
 
 	testffmpeg.NoFFmpeg(t)
-	stdout, stderr, code := record(t, "-o", out, missing)
+	stdout, stderr, code := terminal(t, "-o", out, missing)
 	if code != 127 || stdout != "" {
 		t.Errorf("no ffmpeg: exit %d, output %q", code, stdout)
 	}
@@ -53,7 +53,7 @@ func TestMP4NeedsFFmpegBeforeAnythingElse(t *testing.T) {
 	}
 
 	f := testffmpeg.Install(t, testffmpeg.NoX264)
-	_, stderr, code = record(t, "-o", out, missing)
+	_, stderr, code = terminal(t, "-o", out, missing)
 	if code != 127 || !strings.Contains(stderr, "libx264") || !strings.Contains(stderr, "needs nothing") || strings.Contains(stderr, "no-such-history") {
 		t.Errorf("no libx264: exit %d:\n%s", code, stderr)
 	}
@@ -62,7 +62,7 @@ func TestMP4NeedsFFmpegBeforeAnythingElse(t *testing.T) {
 	}
 
 	testffmpeg.Install(t, testffmpeg.BrokenList)
-	_, stderr, code = record(t, "-o", out, missing)
+	_, stderr, code = terminal(t, "-o", out, missing)
 	if code != 1 || !strings.Contains(stderr, "cannot list the encoders") {
 		t.Errorf("broken ffmpeg: exit %d:\n%s", code, stderr)
 	}
@@ -72,7 +72,7 @@ func TestMP4NeedsFFmpegBeforeAnythingElse(t *testing.T) {
 	// A GIF does not look for ffmpeg at all.
 	testffmpeg.NoFFmpeg(t)
 	src := historyFile(t, recordHistory(4, 80))
-	if _, stderr, code := record(t, "-o", filepath.Join(dir, "a.gif"), "--duration", "1", "--fps", "2", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", filepath.Join(dir, "a.gif"), "--duration", "1", "--fps", "2", src); code != 0 {
 		t.Errorf("a GIF without ffmpeg: exit %d: %s", code, stderr)
 	}
 }
@@ -105,7 +105,7 @@ func TestMP4SizesAndRates(t *testing.T) {
 		{[]string{"--fps", "0"}, "--fps must be from 1 to 60"},
 		{[]string{"--size", "3842x2160"}, "at most 3840"},
 	} {
-		_, stderr, code := record(t, append([]string{"-o", filepath.Join(dir, "a.mp4")}, append(tc.args, src)...)...)
+		_, stderr, code := terminal(t, append([]string{"-o", filepath.Join(dir, "a.mp4")}, append(tc.args, src)...)...)
 		if code != 2 || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%v: exit %d:\n%s", tc.args, code, stderr)
 		}
@@ -113,13 +113,13 @@ func TestMP4SizesAndRates(t *testing.T) {
 	// What a GIF takes, an MP4 does not: an odd side, and no more than 50 a second.
 	for _, args := range [][]string{{"--size", "801x449"}, {"--fps", "50"}} {
 		out := filepath.Join(dir, "odd.gif")
-		if _, stderr, code := record(t, append([]string{"-o", out, "--duration", "1"}, append(args, src)...)...); code != 0 {
+		if _, stderr, code := terminal(t, append([]string{"-o", out, "--duration", "1"}, append(args, src)...)...); code != 0 {
 			t.Errorf("a GIF with %v: exit %d: %s", args, code, stderr)
 		}
 	}
 	// And the other way: 60 a second is fine for an MP4.
 	testffmpeg.Install(t, testffmpeg.OK)
-	if _, stderr, code := record(t, "-o", filepath.Join(dir, "sixty.mp4"), "--size", "640x384", "--fps", "60", "--duration", "0.1", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", filepath.Join(dir, "sixty.mp4"), "--size", "640x384", "--fps", "60", "--duration", "0.1", src); code != 0 {
 		t.Errorf("an MP4 at 60 frames a second: exit %d: %s", code, stderr)
 	}
 }
@@ -132,7 +132,7 @@ func TestMP4IsWrittenByFFmpegAndRenamed(t *testing.T) {
 	if err := os.WriteFile(out, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
+	stdout, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
 	if code != 0 || stdout != "" {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -168,7 +168,7 @@ func TestMP4DefaultsAre1080pAnd24(t *testing.T) {
 	f := testffmpeg.Install(t, testffmpeg.OK)
 	src := historyFile(t, recordHistory(4, 80))
 	out := filepath.Join(t.TempDir(), "d.mp4")
-	if _, stderr, code := record(t, "-o", out, "--duration", "1", "--fps", "1", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", out, "--duration", "1", "--fps", "1", src); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	if a := f.Runs(t)[1]; !slices.Contains(a, "1920x1080") {
@@ -176,7 +176,7 @@ func TestMP4DefaultsAre1080pAnd24(t *testing.T) {
 	}
 	// The rate, with a small picture, so that there are not many frames.
 	f = testffmpeg.Install(t, testffmpeg.OK)
-	if _, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "0.1", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "0.1", src); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	a := f.Runs(t)[1]
@@ -194,7 +194,7 @@ func TestAutoDurationIsNotCutForAnMP4(t *testing.T) {
 	}
 	src := historyFile(t, long)
 	out := filepath.Join(t.TempDir(), "long.mp4")
-	_, stderr, code := record(t, "-o", out, "--size", "640x384", "--fps", "1", src)
+	_, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--fps", "1", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -216,7 +216,7 @@ func TestWhenFFmpegFailsTheErrorIsItsOwn(t *testing.T) {
 		if err := os.WriteFile(out, []byte("old"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		stdout, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "10", "--fps", "10", src)
+		stdout, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "10", "--fps", "10", src)
 		if code != 1 || stdout != "" {
 			t.Errorf("%s: exit %d: %s", mode, code, stderr)
 		}
@@ -240,7 +240,7 @@ func TestNoisyFFmpegDoesNotBlockTheRecording(t *testing.T) {
 	testffmpeg.Install(t, testffmpeg.Noisy)
 	src := historyFile(t, recordHistory(8, 80))
 	out := filepath.Join(t.TempDir(), "n.mp4")
-	if _, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 }
@@ -263,7 +263,7 @@ func TestCtrlCStopsFFmpegAndRemovesTheFile(t *testing.T) {
 	var stderr string
 	go func() {
 		var code int
-		_, stderr, code = recordCtx(t, ctx, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
+		_, stderr, code = terminalCtx(t, ctx, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
 		done <- code
 	}()
 	select {
@@ -283,7 +283,7 @@ func TestCtrlCStopsFFmpegAndRemovesTheFile(t *testing.T) {
 	// While ffmpeg lives and takes frames: stopped from the loop.
 	f = testffmpeg.Install(t, testffmpeg.OK)
 	for _, n := range []int{2, 8, 20} {
-		_, stderr, code := recordCtx(t, &stopsAfter{Context: context.Background(), n: n}, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
+		_, stderr, code := terminalCtx(t, &stopsAfter{Context: context.Background(), n: n}, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
 		if code != exitInterrupted {
 			t.Errorf("after %d checks: exit %d: %s", n, code, stderr)
 		}
@@ -298,7 +298,7 @@ func TestCtrlCBeforeFFmpegIsFound(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, stderr, code := recordCtx(t, ctx, "-o", filepath.Join(dir, "a.mp4"), src)
+	_, stderr, code := terminalCtx(t, ctx, "-o", filepath.Join(dir, "a.mp4"), src)
 	if code != exitInterrupted {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
@@ -320,7 +320,7 @@ func TestOutputNamesForFFmpeg(t *testing.T) {
 	}
 	for _, name := range names {
 		out := filepath.Join(dir, name)
-		if _, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "1", "--fps", "2", src); code != 0 {
+		if _, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "1", "--fps", "2", src); code != 0 {
 			t.Errorf("%q: exit %d: %s", name, code, stderr)
 			continue
 		}
@@ -340,7 +340,7 @@ func TestOutputNamesForFFmpeg(t *testing.T) {
 	}
 	// A relative name that starts with a dash, from the folder.
 	t.Chdir(dir)
-	if _, stderr, code := record(t, "-o", "-rel.mp4", "--size", "640x384", "--duration", "1", "--fps", "2", src); code != 0 {
+	if _, stderr, code := terminal(t, "-o", "-rel.mp4", "--size", "640x384", "--duration", "1", "--fps", "2", src); code != 0 {
 		t.Errorf("a relative name: exit %d: %s", code, stderr)
 	}
 }
@@ -380,7 +380,7 @@ func TestRealFFmpeg(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		out = filepath.Join(dir, "-real file %d.mp4")
 	}
-	_, stderr, code := record(t, "-o", out, "--size", "640x384", "--duration", "1", "--fps", "5", "--pace", "commits", src)
+	_, stderr, code := terminal(t, "-o", out, "--size", "640x384", "--duration", "1", "--fps", "5", "--pace", "commits", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}

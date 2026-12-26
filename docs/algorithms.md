@@ -219,12 +219,14 @@ same state and frame always give the same picture, and drawing a frame or not ch
   the top ten), the ticker and, after the replay, a summary. A screen narrower than 60 columns has
   no billboard; below 40 by 14 the picture is one line saying the terminal is too small.
 
-`repolapse snapshot` draws one frame of the replay, to look at it: `--frame N` or `--at DATE`,
-`--size WxH`, `--color MODE`, and `--summary` for the picture that stays at the end.
+`repolapse -o FILE.png` draws one frame of the replay, to look at it: the picture that stays at the
+end, or with `--at DATE` the first frame that shows a commit of that day or later (`replay.Replay.StepAt`).
+`--size WxH` sets its size in pixels.
 
 ## 8. The player (`internal/out/player`, `cmd/repolapse`)
 
-`repolapse REPO` plays the replay when its output is a terminal (and `--plain` is not given).
+`repolapse REPO` (the `terminal` command) plays the replay when its output is a terminal (and `--plain` is
+not given), and saves it when `-o` is given.
 
 - **Screen.** It enters the alternate screen, hides the cursor and turns off line wrapping, and
   draws each picture from the top-left corner in one write. When it ends, quits, is interrupted,
@@ -250,7 +252,7 @@ same state and frame always give the same picture, and drawing a frame or not ch
 
 `--style treemap` and `--style petri` are one scene with two shapes. Both use the plan of step 2
 and the schedule of step 3; `replay.Look` chooses the scene, and every caller (the player, the
-snapshot, the web player, the plain output) sees only the `scene.Scene` interface.
+files, the web player, the plain output) sees only the `scene.Scene` interface.
 
 - **Tiles.** Each file is a tile with its author, the day and commit of its last touch, and the
   frame of that touch for the flash. A deleted file's tile stays for 0.4 seconds, dark red.

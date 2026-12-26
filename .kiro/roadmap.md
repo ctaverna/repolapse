@@ -32,3 +32,24 @@ To settle: how it combines with `--duration`; commits whose dates go backwards.
 
 Command line only. The web player does not record: what it plays was made with the command line, and
 a link shares it better than a file.
+
+## Phase 4: command tree
+
+- **One command for each way to draw**: `repolapse terminal` is the replay of today, and stays the default.
+  `-o FILE` saves what it shows: a video, a GIF, or one picture (PNG). `record` and `snapshot` go away.
+
+Spec: `.kiro/specs/command-tree/`.
+
+## Phase 5: arcade
+
+- **`repolapse arcade`**: a page for the browser that replays the history as a pixel-art mine, beside the
+  terminal. Two styles: *authors*, where each person digs a shaft as deep as the calendar, and *sediments*,
+  where files sink and cool until someone changes them. One HTML file, with nothing to install.
+
+Spec: `.kiro/specs/arcade/`.
+
+## Phase 6: saving the arcade
+
+- **`arcade -o` with `.mp4`, `.gif` and `.png`**. Phase 5 makes its replay repeatable, step by step.
+
+To settle: whether the program drives a browser on the machine, or the page records itself.

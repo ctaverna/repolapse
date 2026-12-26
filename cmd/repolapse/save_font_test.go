@@ -26,7 +26,7 @@ func TestFontThatIsNotAFontStopsBeforeTheHistoryIsRead(t *testing.T) {
 	for name, font := range map[string]string{
 		"missing": filepath.Join(dir, "none.ttf"), "folder": dir, "text": text, "truncated": cut,
 	} {
-		stdout, stderr, code := record(t, "-o", out, "--font", font, missingHistory)
+		stdout, stderr, code := terminal(t, "-o", out, "--font", font, missingHistory)
 		if code != 1 || stdout != "" {
 			t.Errorf("%s: exit %d: %s", name, code, stderr)
 		}
@@ -36,7 +36,7 @@ func TestFontThatIsNotAFontStopsBeforeTheHistoryIsRead(t *testing.T) {
 	}
 	// Before ffmpeg is looked for, too.
 	testffmpeg.NoFFmpeg(t)
-	_, stderr, code := record(t, "-o", filepath.Join(dir, "a.mp4"), "--font", text, missingHistory)
+	_, stderr, code := terminal(t, "-o", filepath.Join(dir, "a.mp4"), "--font", text, missingHistory)
 	if code != 1 || !strings.Contains(stderr, "--font") {
 		t.Errorf("an MP4: exit %d: %s", code, stderr)
 	}
@@ -46,7 +46,7 @@ func TestFontThatIsNotAFontStopsBeforeTheHistoryIsRead(t *testing.T) {
 		}
 	}
 	// A usage error still comes first.
-	_, _, code = record(t, "-o", out, "--font", text, "--fps", "0", missingHistory)
+	_, _, code = terminal(t, "-o", out, "--font", text, "--fps", "0", missingHistory)
 	if code != 2 {
 		t.Errorf("exit %d for a usage error with a bad font", code)
 	}
@@ -60,7 +60,7 @@ func TestMissingCharactersAreSaidInOneLine(t *testing.T) {
 	src := historyFile(t, h)
 	dir := t.TempDir()
 	out := filepath.Join(dir, "cjk.gif")
-	_, stderr, code := record(t, "-o", out, "--duration", "1", "--fps", "4", src)
+	_, stderr, code := terminal(t, "-o", out, "--duration", "1", "--fps", "4", src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -89,7 +89,7 @@ func TestMissingCharactersAreSaidInOneLine(t *testing.T) {
 	if err := os.WriteFile(font, goregular.TTF, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, stderr2, code := record(t, "-o", out, "--duration", "1", "--fps", "4", "--font", font, src)
+	_, stderr2, code := terminal(t, "-o", out, "--duration", "1", "--fps", "4", "--font", font, src)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr2)
 	}
@@ -97,7 +97,7 @@ func TestMissingCharactersAreSaidInOneLine(t *testing.T) {
 		t.Errorf("with a font:\n%s", stderr2)
 	}
 	// A history with nothing to miss says nothing.
-	_, stderr3, code := record(t, "-o", out, "--duration", "1", "--fps", "4", historyFile(t, recordHistory(4, 80)))
+	_, stderr3, code := terminal(t, "-o", out, "--duration", "1", "--fps", "4", historyFile(t, recordHistory(4, 80)))
 	if code != 0 || strings.Contains(stderr3, "no glyph") {
 		t.Errorf("exit %d:\n%s", code, stderr3)
 	}
@@ -128,7 +128,7 @@ func TestADamagedFontGivesAnErrorOrAPicture(t *testing.T) {
 		if err := os.WriteFile(font, goregular.TTF[:cut], 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, stderr, code := record(t, "-o", filepath.Join(dir, "o.gif"), "--duration", "1", "--fps", "2", "--font", font, src)
+		_, stderr, code := terminal(t, "-o", filepath.Join(dir, "o.gif"), "--duration", "1", "--fps", "2", "--font", font, src)
 		if code != 0 && code != 1 {
 			t.Errorf("case %d: exit %d: %s", i, code, stderr)
 		}
