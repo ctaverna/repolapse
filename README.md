@@ -252,6 +252,73 @@ are. With `--only` or `--exclude` the file holds only the files and the commits 
 does not say that something was left out. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
 
+### Record a video or a GIF
+
+`repolapse record` writes the replay to a file you can share: an MP4 video, or an animated GIF. The
+program draws every picture itself, from the same frames as the web player, so no terminal is
+recorded and the result does not depend on yours. The extension of the file, in any case, chooses
+the format.
+
+```bash
+repolapse record -o go.mp4 go                                 # 1080p, 24 frames a second
+repolapse record -o petri.gif --style petri my-repo           # 800x448, 12 frames a second
+repolapse record -o story.mp4 --size vertical --until 2012-03-29T00:00:00 go
+```
+
+It takes the options that choose what is replayed and how it looks, with the same meaning: `--since`,
+`--until`, `--only`, `--exclude`, `--pace`, `--duration`, `--style`, `--scenery`, `--hud`,
+`--highlight` and `--clone-timeout`. It does not take `--color` or `--plain`: the file always has
+full colours. These are its own:
+
+| Option | Default | What it does |
+|---|---|---|
+| `-o FILE` | needed | the file to write, ending in `.mp4` or `.gif`. It is written under a temporary name next to it and renamed when it is complete, so an error or Ctrl+C leaves no partial file and an existing `FILE` as it was. A `FILE` that exists is replaced |
+| `--size SIZE` | `1080p` for MP4, `800x448` for GIF | the size in pixels, as `WxH` or a name (below). From 640x384 to 3840 on a side; both sides even for an MP4 |
+| `--fps N` | 24 for MP4, 12 for GIF | frames per second: 1 to 60 for an MP4, 1 to 50 for a GIF |
+| `--font FILE` | none | a TrueType or OpenType font (`.ttf`, `.otf`, `.ttc`) for the characters that the built-in font does not have (below) |
+
+| `--size` name | Pixels | Cells |
+|---|---|---|
+| `1080p` | 1920x1080 | 160x45 |
+| `720p` | 1280x720 | 160x45 |
+| `square` | 1080x1080 | 90x45 |
+| `vertical` | 1080x1920 | 90x80 |
+
+The picture is laid out on a grid of characters like the one in the terminal: a cell is the shorter
+side divided by 45 high, rounded down to an even number and never less than 16, and half of that
+wide. A size that is not a whole number of cells gets a black margin, and the file has exactly the
+size you asked for. Every frame of the replay and of the picture held at the end is in the file,
+once and in order, however slow the machine is, and the same input, options and version give the
+same GIF byte for byte on every system. An MP4 is the same picture, but its bytes depend on the
+version of ffmpeg.
+
+- **MP4 needs ffmpeg.** repolapse runs the `ffmpeg` it finds in your `PATH`, and does not download
+  it. It needs the `libx264` encoder, which the usual builds have. Install it with
+  `brew install ffmpeg` (macOS), `scoop install ffmpeg` or `winget install ffmpeg` (Windows), or
+  `sudo apt install ffmpeg`, `sudo dnf install ffmpeg` (Linux). Without it the command stops
+  before reading anything, with exit status 127 and this advice. The video is H.264 in 4:2:0, at a
+  constant rate and tagged as BT.709, with the index at the start of the file so that it plays
+  while it loads, and no sound. There is no option for the quality.
+- **A GIF needs nothing.** repolapse writes it by itself, one frame at a time, so a long replay does
+  not take more memory. Each frame holds only what changed. A GIF grows by about 0.2 to 0.3 MB for
+  each second, so with `--duration auto` it is at most 20 seconds long (the line on the standard
+  error says so); give `--duration` to ask for more. An MP4 with `--duration auto` has the length
+  of the replay.
+- **Names are in the pictures.** The names of authors and files are drawn as they are in the
+  history. To publish a file without them, write the history with `repolapse export --anonymize` and
+  record that file instead.
+- **Characters.** Block and line characters are drawn as rectangles, as in the web player, so
+  neighbouring cells meet exactly. Other characters are drawn with the built-in font, Go Mono, which
+  has Western Latin, but not Chinese, Japanese, Korean or Arabic. A character
+  that no font has is drawn as an empty box, and one line at the end says how many different
+  characters were missing. Give `--font` a font that has them: its first font is used (the first of
+  a collection), and only for the characters the built-in font does not have. Fonts of the system
+  are never looked for, since the result would change with the machine. A file that is not a font
+  exits with status 1 before the history is read.
+- **Progress and interruption.** On a terminal the standard error shows the percentage on one line, and
+  at the end one line gives the file, its size in pixels, its length and its weight. The standard
+  output stays empty. Ctrl+C stops with exit status 130, with no ffmpeg left running.
+
 ### In the browser
 
 A history file plays in a web page too, with the same picture: the program is compiled to
@@ -422,4 +489,5 @@ Bug reports and ideas are welcome as issues. How releases are made is in
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). The licences of the libraries and of the font that the binary holds are in
+[`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt), which the release archives include.

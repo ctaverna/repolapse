@@ -26,20 +26,9 @@ To settle: how it combines with `--duration`; commits whose dates go backwards.
 
 ## Phase 3: recording
 
-- **Terminal**: write the replay as an asciicast file, which other tools turn into a GIF, and as an
-  MP4 video. The proof of concept in `repolapse-lab` (`harness/record.sh`) used
-  [VHS](https://github.com/charmbracelet/vhs), which needs ffmpeg and ttyd and can write MP4 by
-  changing the output extension.
-- **Web player**: a button that records the canvas to a video file, MP4 if possible.
+- **`repolapse record`**: write the replay to an MP4 or a GIF file, with the options of the replay. The
+  program draws every frame itself, as the web player does, so no terminal is recorded. MP4 needs
+  ffmpeg on the machine; GIF needs nothing.
 
-To settle: the size of the files; for the terminal MP4, whether to call VHS or ffmpeg from
-repolapse or only document the recipe, since both are external dependencies; which video formats
-browsers can record, and whether MP4 is among them or needs a conversion step.
-
-## Phase 4: captions and tags
-
-- **Captions** (`--captions FILE`): short texts shown at a given date.
-- **Tags** (`--tags`): captions made from the Git tags, such as releases.
-
-To settle: carrying captions in a history file needs version 2 of the format, since a reader refuses
-unknown fields; cloning from an address uses `--no-tags` today; what `--anonymize` does with them.
+Command line only. The web player does not record: what it plays was made with the command line, and
+a link shares it better than a file.

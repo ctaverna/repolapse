@@ -63,6 +63,9 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "export" {
 		return runExport(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "record" {
+		return runRecord(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "snapshot" {
 		return runSnapshot(args[1:], stdout, stderr)
 	}
@@ -85,7 +88,8 @@ func runWith(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "commands (repolapse COMMAND -h shows the options of each):\n")
 		printf(stderr, "  export    write the history of a repository to a file (JSON, or .gz)\n")
 		printf(stderr, "  stats     print numbers about a history\n")
-		printf(stderr, "  snapshot  print one frame, with colours\n\n")
+		printf(stderr, "  snapshot  print one frame, with colours\n")
+		printf(stderr, "  record    write the replay to a GIF or an MP4 file\n\n")
 		printf(stderr, "options of the replay:\n")
 		fs.PrintDefaults()
 	}
