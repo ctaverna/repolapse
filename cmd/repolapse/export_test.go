@@ -59,8 +59,8 @@ func TestExportThenReplayGivesTheSamePlainOutput(t *testing.T) {
 		if _, errOut, code := runCLI(t, "stats", file); code != 0 {
 			t.Errorf("stats %s: exit %d: %s", name, code, errOut)
 		}
-		if _, errOut, code := runCLI(t, "snapshot", "--frame", "30", "--size", "80x24", "--color", "none", file); code != 0 {
-			t.Errorf("snapshot %s: exit %d: %s", name, code, errOut)
+		if _, errOut, code := runCLI(t, "-o", filepath.Join(t.TempDir(), "end.png"), "--size", "640x384", file); code != 0 {
+			t.Errorf("png %s: exit %d: %s", name, code, errOut)
 		}
 	}
 }

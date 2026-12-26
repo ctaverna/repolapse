@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -22,7 +24,7 @@ func TestHighlightPlainUnchanged(t *testing.T) {
 
 func TestHighlightUnknownAuthor(t *testing.T) {
 	r := exportRepo(t)
-	for _, args := range [][]string{{"--plain"}, {"--plain", "--style", "petri"}, {"snapshot", "--frame", "1"}} {
+	for _, args := range [][]string{{"--plain"}, {"--plain", "--style", "petri"}, {"-o", pngPath(t), "--size", "640x384"}} {
 		for _, name := range []string{"Nobody", "Grace", "Hopper"} {
 			out, errOut, code := runCLI(t, append(args, "--highlight", name, r.Dir)...)
 			if want := "repolapse: no author named \"" + name + "\"\n"; code != 1 || errOut != want || out != "" {
@@ -46,23 +48,24 @@ func TestHighlightUnknownAuthor(t *testing.T) {
 	}
 }
 
-// With colours, the snapshot changes with the highlight; without, it does not.
-func TestHighlightSnapshot(t *testing.T) {
+// The picture changes with the highlight, in every style.
+func TestHighlightPicture(t *testing.T) {
 	r := exportRepo(t)
 	for _, style := range []string{"skyline", "treemap", "petri"} {
-		snap := func(color string, extra ...string) string {
-			args := append([]string{"snapshot", "--style", style, "--color", color, "--summary", "--size", "100x30"}, extra...)
-			out, errOut, code := runCLI(t, append(args, r.Dir)...)
-			if code != 0 {
+		picture := func(extra ...string) []byte {
+			out := pngPath(t)
+			args := append([]string{"-o", out, "--style", style, "--size", "640x384", "--duration", "1", "--fps", "2"}, extra...)
+			if _, errOut, code := runCLI(t, append(args, r.Dir)...); code != 0 {
 				t.Fatalf("%s: exit %d: %s", style, code, errOut)
 			}
-			return out
+			data, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
 		}
-		if snap("truecolor") == snap("truecolor", "--highlight", "Grace Hopper") {
+		if bytes.Equal(picture(), picture("--highlight", "Grace Hopper")) {
 			t.Errorf("%s: the highlight changes nothing", style)
-		}
-		if snap("none") != snap("none", "--highlight", "Grace Hopper") {
-			t.Errorf("%s: the highlight changes the output with --color none", style)
 		}
 	}
 }

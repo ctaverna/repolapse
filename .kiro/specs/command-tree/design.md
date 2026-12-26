@@ -41,9 +41,9 @@ accepted: today it is, and a script may give it.
 
 ## One picture
 
-- The frame is found on the schedule of the replay: the first whose current commit has an author date
-  not before `--at`. It is the search of `snapshot`, moved to `internal/replay` as
-  `Replay.StepAt(date)`.
+- The frame is found on the schedule of the replay: the first that shows a commit with an author date
+  not before `--at`: the commit a style puts on show, which for the skyline is held for a while. It is the
+  search of `snapshot`, moved to `internal/replay` as `Replay.StepAt(date)`.
 - The scenes are advanced frame by frame up to it, as in the replay, because a frame depends on those
   before. The painter draws only the last one.
 - The final picture is the last step of the replay. With the summary it is `Look.WithSummary()`.

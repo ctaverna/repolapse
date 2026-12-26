@@ -1,7 +1,7 @@
 // Package replay holds what every way of showing a replay needs to agree on:
 // how many frames a replay has, how the city is built from a history, and
-// which picture belongs to which step. The terminal player, the snapshot
-// command and the web player all use it.
+// which picture belongs to which step. The terminal player, the files the terminal
+// command saves and the web player all use it.
 package replay
 
 import (
@@ -130,4 +130,57 @@ func (r *Replay) Grid(step int) *cell.Grid {
 	}
 	r.applied = step
 	return r.scene.Render(step)
+}
+
+// shownCommit is the commit a scene shows in its header and ticker: the one
+// it features, for a scene that holds a commit on show for a while so that it
+// can be read (the skyline), else the last one applied.
+func shownCommit(s scene.Scene) *history.Commit {
+	if f, ok := s.(interface{ Featured() *history.Commit }); ok {
+		return f.Featured()
+	}
+	return s.Current()
+}
+
+// StepAt is the first step whose picture shows a commit with an author date
+// not before date (YYYY-MM-DD; a longer text is cut to that), so the date in
+// the header is never before the one asked for. The commit shown is the one
+// the style puts on show, which is not always the last one applied. The
+// frames of the replay are searched first; when the commit on show does not
+// reach the date in them, although the last one applied does (a date near the
+// end), the frames that hold the last picture are searched, and when it does
+// not reach it there either, the step is the first frame whose last commit
+// applied has the date. It is false when no commit of the replay has a date
+// not before date. The search starts from the first frame and leaves the
+// scene at the step it ends on; Grid of the step found draws it as playing
+// every frame does.
+func (r *Replay) StepAt(date string) (int, bool) {
+	if len(date) > 10 {
+		date = date[:10]
+	}
+	if r.applied > 0 {
+		r.reset()
+	}
+	reached := 0 // the first frame whose last commit applied has the date
+	for f := 1; f <= r.frames; f++ {
+		r.scene.Update(f)
+		r.applied = f
+		if cur := shownCommit(r.scene); cur != nil && cur.Date >= date {
+			return f, true
+		}
+		if cur := r.scene.Current(); reached == 0 && cur != nil && cur.Date >= date {
+			reached = f
+		}
+	}
+	if reached == 0 {
+		return 0, false
+	}
+	for f := r.frames + 1; f <= r.Steps(); f++ {
+		r.scene.Update(f)
+		r.applied = f
+		if cur := shownCommit(r.scene); cur != nil && cur.Date >= date {
+			return f, true
+		}
+	}
+	return reached, true
 }

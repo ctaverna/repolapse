@@ -45,7 +45,7 @@ the file of `-o`. *Final picture* = the one that stays when the replay ends.
 
 1. WITH `-o FILE` ending in `.png` the command SHALL write one picture, drawn as a frame of the video is.
 2. WITHOUT `--at` it SHALL be the final picture. WHEN `--hud` is not given, the summary SHALL be on it.
-3. WITH `--at DATE` (`YYYY-MM-DD`) it SHALL be the first frame with a commit of that date or later. A
+3. WITH `--at DATE` (`YYYY-MM-DD`) it SHALL be the first frame that shows a commit of that date or later. A
    date after the last commit SHALL give exit status 1 and a message with the last date; a text that is
    not a date, exit status 2.
 4. `--size` SHALL take the values it takes for a GIF, with 1920x1080 as the default. `--font` SHALL work

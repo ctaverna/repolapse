@@ -30,7 +30,7 @@ Golden files (frames and plain output of small repositories) are rewritten after
 meant to make with `go test ./internal/scene/skyline ./internal/plain -run Golden -update`. Look at
 the difference before you commit it.
 
-To see a change, `repolapse snapshot` draws one frame: `./repolapse snapshot --frame 300 REPO`.
+To see a change, `-o` saves one picture: `./repolapse -o frame.png --at 2020-01-01 REPO`.
 
 ## How the code is arranged
 

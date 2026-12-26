@@ -106,7 +106,7 @@ goes on from where it was (R8.3). Particles use the seeded generator, reset at t
 jump. The ambient effects (dust, fog, sparkle) use the number of steps as their time.
 
 The speed multiplies the steps, so at 4x everything is faster, people included. The prototype kept the people
-slower than the history; it cannot give the same show at each speed. To be judged at review point 2.
+slower than the history; it cannot give the same show at each speed.
 
 For phase 6, a program that drives the page can make the steps of a frame, draw, and take the
 picture, at its own pace.

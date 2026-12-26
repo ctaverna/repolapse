@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,27 +12,34 @@ import (
 	"github.com/ctaverna/repolapse/internal/source"
 )
 
+// exportHelp is what export says about itself.
+var exportHelp = helpText{
+	usage: "export [options] REPO",
+	intro: "REPO is a folder, an https:// address or a history file. export writes the history as JSON, to\n" +
+		"play or draw later with any command.",
+	outro: "The file holds author names, file paths and commit subjects as they are in the history;\n" +
+		"--anonymize replaces them by labels.",
+	more: "Run \"repolapse export -h\" for the options.",
+}
+
 // runExport writes a history as a JSON file.
 func runExport(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("repolapse export", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	since, until := dateFlags(fs, "include")
+	fs := newFlagSet("repolapse export", stderr)
+	since, until := dateFlags(fs)
 	compileFilter := filterFlags(fs)
-	outPath := fs.String("o", "-", "write to this `file` (ending in .gz to compress), or to the standard output")
+	outPath := fs.String("o", "-", "write to this `file` (ending in .gz to compress), or to the standard output (default -)")
 	anonymize := fs.Bool("anonymize", false, "replace author names, file names and commit subjects by labels")
-	name := fs.String("name", "", "name of the repository in the file (default: the name of the folder, or \"anonymized\")")
-	maxCommits := fs.Int("max-commits", 0, "stop with an error when the history has more commits (0 for no limit)")
-	cloneTimeout := fs.Duration("clone-timeout", source.DefaultCloneTimeout, "longest time to clone a repository given as a URL")
-	fs.Usage = func() {
-		printf(stderr, "usage: repolapse export [options] SOURCE\n")
-		fs.PrintDefaults()
-	}
-	rest, err := parseInterspersed(fs, args)
-	if err != nil {
-		return 2
+	name := fs.String("name", "", "`name` of the repository in the file (default: the name of the folder, or \"anonymized\")")
+	maxCommits := fs.Int("max-commits", 0, "stop with an error when the history has more `commits` (0 for no limit)")
+	fs.in(groupSaved, "o", "anonymize", "name")
+	fs.in(groupPart, "max-commits")
+	cloneTimeout := cloneFlag(fs)
+	rest, status, done := fs.parse(args, exportHelp, stdout, stderr)
+	if done {
+		return status
 	}
 	if len(rest) != 1 {
-		fs.Usage()
+		exportHelp.mistake(stderr)
 		return 2
 	}
 	if *maxCommits < 0 {

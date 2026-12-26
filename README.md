@@ -96,28 +96,48 @@ password, and an address with a user name or a token in it is refused.
 Give dates with a time, as above. `git log --until 2012-03-28` means "28 March at the current time
 of day", so a date-only window can give a different number of commits depending on when you run it.
 
-## Options
+## Commands and options
 
 ```
-repolapse [options] REPO
+repolapse [terminal] [options] REPO
+repolapse export [options] REPO
+repolapse stats [options] REPO
+repolapse help [COMMAND]
 ```
+
+`terminal` is the command that draws a history with characters, and the one you get when the first
+word is not the name of a command: `repolapse REPO` is `repolapse terminal REPO`. Without `-o` it
+plays the replay; with `-o FILE` it saves what would be shown, as a video, an animated image or one
+picture (see [Save a video, a GIF or a picture](#save-a-video-a-gif-or-a-picture)). A folder with the
+name of a command is given as a path: `repolapse ./terminal`. `repolapse help` lists the commands,
+and `repolapse COMMAND -h` the options of one of them, in groups.
 
 `REPO` is a local folder, the `https://` address of a public repository, or a history file made by
-`repolapse export` (see below).
+`repolapse export` (see below). Every command takes its options before, between or after `REPO`.
+
+Options of `terminal`. Those marked *with `-o`* or *without `-o`* are refused, with exit status 2 and
+before the history is read, where they do nothing.
 
 | Option | Default | What it does |
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
 | `--only PATTERN` | everything | keep only the files that match (see [Some of the files](#some-of-the-files)) |
 | `--exclude PATTERN` | nothing | leave out the files that match |
-| `--duration SECONDS` | `auto` | length of the replay in seconds, or `auto` to take it from the history (see [Pace and length](#pace-and-length)) |
-| `--pace PACE` | `auto` | how the screen time is shared among the commits: `commits`, `time` or `auto` (see [Pace and length](#pace-and-length)) |
-| `--fps N` | 24 | frames per second |
-| `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
 | `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
 | `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
-| `--highlight NAME` | none | draw the author called NAME in their colour and every other author in grey, in every style, on the board, the ticker and the traffic. The whole name, any case, as in the history after `.mailmap` and after the filters; an unknown name exits with status 1. It has no visible effect with `--color none`, and does not change `--plain` |
 | `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
+| `--highlight NAME` | none | draw the author called NAME in their colour and every other author in grey, in every style, on the board, the ticker and the traffic. The whole name, any case, as in the history after `.mailmap` and after the filters; an unknown name exits with status 1. It has no visible effect with `--color none`, and does not change `--plain` |
+| `--duration SECONDS` | `auto` | length of the replay in seconds, or `auto` to take it from the history (see [Pace and length](#pace-and-length)) |
+| `--pace PACE` | `auto` | how the screen time is shared among the commits: `commits`, `time` or `auto` (see [Pace and length](#pace-and-length)) |
+| `--fps N` | 24; 12 for a GIF | frames per second: 1 to 60 for an MP4 and a PNG, 1 to 50 for a GIF |
+| `--color MODE` | `auto` | *without `-o`.* `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
+| `--plain` | | *without `-o`.* print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
+| `-o FILE` | | save what would be shown to `FILE`; its extension, in any case, chooses the format: `.mp4`, `.gif` or `.png`. Anything else, and `-o -`, is refused with exit status 2 |
+| `--size SIZE` | `1080p`; `800x448` for a GIF | *with `-o`.* the size in pixels, as `WxH` or a name (below). From 640x384 to 3840 on a side; both sides even for an MP4 |
+| `--font FILE` | none | *with `-o`.* a TrueType or OpenType font (`.ttf`, `.otf`, `.ttc`) for the characters that the built-in font does not have (below) |
+| `--at DATE` | the end | *with `-o FILE.png`.* `YYYY-MM-DD`: the picture is the first frame that shows a commit of that day or later |
+| `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
+| `--version` | | print the version |
 
 The panels are the header on top (name, date, counts), the billboard of the busiest authors, the
 calendar of the year, the ticker on the last row (the commit on show) and the summary while the
@@ -128,9 +148,6 @@ last picture is held. The scenery is what each style draws to look alive, and ca
 | `skyline` | `trees` (the avenue), `weather` (rain, leaves, snow, clouds), `traffic` (the cars) |
 | `treemap` | `gaps` (the space between tiles; only while tiles are 3 pixels or more, so early on and in small histories), `flash` (a tile lights up when its file changes), `fade` (an untouched tile turns grey with time) |
 | `petri` | `motion` (the forces and the current), `life` (wobbling edges, specks around busy colonies, the breathing rim), `flash`, `fade` |
-| `--plain` | | print the frames as text instead of drawing them (this is also what happens when the output is not a terminal) |
-| `--clone-timeout DURATION` | `2m` | the longest time to clone a repository given as an address |
-| `--version` | | print the version |
 
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
 whatever way the program ends. If you resize the window, the picture adjusts and the replay goes on.
@@ -161,7 +178,7 @@ A pattern looks like a line of `.gitignore`. Quote it, so that your shell does n
 | `\*` | the character after the backslash, as it is |
 
 A folder that matches takes everything in it. Upper and lower case differ. The options work for
-`snapshot`, `stats` and `export` too, and for a history file; in an anonymized one, the names to
+`terminal`, `stats` and `export`, and for a history file; in an anonymized one, the names to
 match are the labels.
 
 ### One author
@@ -204,24 +221,10 @@ repolapse --pace auto --duration auto my-repo   # says what it chose, on a termi
 ```
 
 On a terminal, when `auto` was used, one line says what it chose before the picture, for example
-`replay: 49 s (auto), pace by time (auto)`. Nothing is added to the output of `--plain` or `snapshot`.
-Both options work for `snapshot` and for a history file, with its pace taken from the committer
+`replay: 49 s (auto), pace by time (auto)`. Nothing is added to the output of `--plain`.
+Both options work for the files `-o` writes and for a history file, with its pace taken from the committer
 times it holds; `export` and `stats` do not take them, and a history file does not record them.
 The pace follows the committer time of each commit; the date shown on screen is the author date.
-
-### One frame
-
-`repolapse snapshot` draws a single frame of the replay, handy for looking at a moment of a
-history without waiting for it, or for putting a picture in a document:
-
-```bash
-repolapse snapshot --at 2012-01-05 go                   # the first frame on or after a date
-repolapse snapshot --frame 300 --size 100x30 go         # frame 300, on a 100×30 screen
-repolapse snapshot --summary go                         # the picture that stays at the end
-```
-
-It takes `--since`, `--until`, `--only`, `--exclude`, `--highlight`, `--duration`, `--pace`, `--fps` and `--color` like the
-replay, plus `--size WIDTHxHEIGHT` (default `120x40`).
 
 ### Numbers only
 
@@ -252,30 +255,33 @@ are. With `--only` or `--exclude` the file holds only the files and the commits 
 does not say that something was left out. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
 
-### Record a video or a GIF
+### Save a video, a GIF or a picture
 
-`repolapse record` writes the replay to a file you can share: an MP4 video, or an animated GIF. The
+`-o FILE` saves what the replay would show: an MP4 video, an animated GIF, or one PNG picture. The
 program draws every picture itself, from the same frames as the web player, so no terminal is
 recorded and the result does not depend on yours. The extension of the file, in any case, chooses
-the format.
+the format. Everything else is the command you already use to play the replay, with the same
+options.
 
 ```bash
-repolapse record -o go.mp4 go                                 # 1080p, 24 frames a second
-repolapse record -o petri.gif --style petri my-repo           # 800x448, 12 frames a second
-repolapse record -o story.mp4 --size vertical --until 2012-03-29T00:00:00 go
+repolapse -o go.mp4 go                                 # 1080p, 24 frames a second
+repolapse -o petri.gif --style petri my-repo           # 800x448, 12 frames a second
+repolapse -o story.mp4 --size vertical --until 2012-03-29T00:00:00 go
+repolapse -o end.png go                                # the picture that stays at the end
+repolapse -o then.png --at 2012-01-05 go               # the first frame on or after a day
 ```
 
-It takes the options that choose what is replayed and how it looks, with the same meaning: `--since`,
-`--until`, `--only`, `--exclude`, `--pace`, `--duration`, `--style`, `--scenery`, `--hud`,
-`--highlight` and `--clone-timeout`. It does not take `--color` or `--plain`: the file always has
-full colours. These are its own:
+The file is written under a temporary name next to it and renamed when it is complete, so an error
+or Ctrl+C leaves no partial file and an existing `FILE` as it was. A `FILE` that exists is replaced.
+`--color` and `--plain` are not taken with `-o`: the file always has full colours.
 
-| Option | Default | What it does |
-|---|---|---|
-| `-o FILE` | needed | the file to write, ending in `.mp4` or `.gif`. It is written under a temporary name next to it and renamed when it is complete, so an error or Ctrl+C leaves no partial file and an existing `FILE` as it was. A `FILE` that exists is replaced |
-| `--size SIZE` | `1080p` for MP4, `800x448` for GIF | the size in pixels, as `WxH` or a name (below). From 640x384 to 3840 on a side; both sides even for an MP4 |
-| `--fps N` | 24 for MP4, 12 for GIF | frames per second: 1 to 60 for an MP4, 1 to 50 for a GIF |
-| `--font FILE` | none | a TrueType or OpenType font (`.ttf`, `.otf`, `.ttc`) for the characters that the built-in font does not have (below) |
+A PNG is one picture drawn as a frame of the video is, in 1920x1080 unless `--size` says otherwise
+(any size from 640x384, odd sides included). Without `--at` it is the final picture, with the
+summary on it unless `--hud` is given; with `--at DATE` it is the first frame that shows a commit with an
+author date of that day or later (the date in the header is never before it), so a day without commits gives the frame of the next one. A date
+after the last commit exits with status 1 and says the last date. `--fps`, `--duration` and `--pace`
+are taken, since they decide the frames and the picture is one of them; the defaults of an MP4 are
+used. The same input, options and version give the same picture on every system.
 
 | `--size` name | Pixels | Cells |
 |---|---|---|
@@ -306,7 +312,7 @@ version of ffmpeg.
   of the replay.
 - **Names are in the pictures.** The names of authors and files are drawn as they are in the
   history. To publish a file without them, write the history with `repolapse export --anonymize` and
-  record that file instead.
+  draw that file instead.
 - **Characters.** Block and line characters are drawn as rectangles, as in the web player, so
   neighbouring cells meet exactly. Other characters are drawn with the built-in font, Go Mono, which
   has Western Latin, but not Chinese, Japanese, Korean or Arabic. A character
@@ -316,7 +322,7 @@ version of ffmpeg.
   are never looked for, since the result would change with the machine. A file that is not a font
   exits with status 1 before the history is read.
 - **Progress and interruption.** On a terminal the standard error shows the percentage on one line, and
-  at the end one line gives the file, its size in pixels, its length and its weight. The standard
+  at the end one line gives the file, its size in pixels, its length (not for a PNG) and its weight. The standard
   output stays empty. Ctrl+C stops with exit status 130, with no ffmpeg left running.
 
 ### In the browser

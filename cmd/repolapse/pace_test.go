@@ -109,6 +109,7 @@ func TestPaceFlagValuesAreAccepted(t *testing.T) {
 
 func TestPaceAndDurationErrors(t *testing.T) {
 	r := replayRepo(t)
+	png := pngPath(t)
 	for _, c := range []struct {
 		name string
 		args []string
@@ -123,13 +124,10 @@ func TestPaceAndDurationErrors(t *testing.T) {
 		{"duration NaN", []string{"--duration", "NaN"}, "repolapse: --duration must be positive"},
 		{"duration infinite", []string{"--duration", "inf"}, "repolapse: --duration must be positive"},
 	} {
-		for _, cmd := range [][]string{{"--plain"}, {"snapshot", "--frame", "1"}} {
+		for _, cmd := range [][]string{{"--plain"}, {"-o", png}} {
 			t.Run(c.name+" "+cmd[0], func(t *testing.T) {
 				code, out, errOut := runCmd(append(append(append([]string{}, cmd...), c.args...), r.Dir)...)
 				want := c.msg
-				if cmd[0] == "snapshot" && strings.Contains(want, "must be positive") {
-					want = "--duration positive"
-				}
 				if code != 2 || !strings.Contains(errOut, want) {
 					t.Errorf("exit %d (want 2), stderr %q (want %q)", code, errOut, want)
 				}
@@ -143,7 +141,7 @@ func TestPaceAndDurationErrors(t *testing.T) {
 
 func TestPaceIsRefusedBeforeTheHistoryIsRead(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
-	for _, args := range [][]string{{"--pace", "day"}, {"snapshot", "--frame", "1", "--pace", "day"}, {"--duration", "abc"}} {
+	for _, args := range [][]string{{"--pace", "day"}, {"-o", pngPath(t), "--pace", "day"}, {"--duration", "abc"}} {
 		code, _, errOut := runCmd(append(args, missing)...)
 		if code != 2 || strings.Contains(errOut, "no such") {
 			t.Errorf("%q: exit %d, %q: the history was read first", args, code, errOut)
@@ -301,47 +299,45 @@ func TestAutoDurationFollowsTheWindowAndTheFilter(t *testing.T) {
 	if whole != 15 || window != 11 {
 		t.Errorf("whole history %d s, window %d s, want 15 and 11", whole, window)
 	}
-	_, out, _ := runCmd("snapshot", "--duration", "auto", "--fps", "1", "--since", "2001-02-26T00:00:00", "--frame", "12", r.Dir)
-	if out != "" {
-		t.Error("--frame 12 is out of the range of 11 frames and should be refused")
-	}
 }
 
-func TestSnapshotWithEachPace(t *testing.T) {
+func TestPictureWithEachPace(t *testing.T) {
 	r := gappyRepo(t)
 	for _, pace := range []string{"commits", "time", "auto"} {
-		for _, extra := range [][]string{{"--frame", "7"}, {"--at", "2001-02-10"}, {"--summary"}} {
-			args := append([]string{"snapshot", "--pace", pace, "--duration", "4", "--fps", "6", "--size", "60x20", "--color", "none"}, extra...)
-			code, out, errOut := runCmd(append(args, r.Dir)...)
-			if code != 0 || out == "" || errOut != "" {
-				t.Errorf("%s %v: exit %d, stderr %q", pace, extra, code, errOut)
+		for _, extra := range [][]string{nil, {"--at", "2001-02-10"}} {
+			out := pngPath(t)
+			args := append([]string{"-o", out, "--pace", pace, "--duration", "4", "--fps", "6", "--size", "640x384"}, extra...)
+			code, stdout, errOut := runCmd(append(args, r.Dir)...)
+			if _, err := os.Stat(out); code != 0 || stdout != "" || err != nil {
+				t.Errorf("%s %v: exit %d, stderr %q, %v", pace, extra, code, errOut, err)
 			}
 		}
 	}
-	// A frame of the time schedule shows a different state than the same
-	// frame of the commits schedule on a history with long silences.
-	frame := func(pace string) string {
-		_, out, _ := runCmd("snapshot", "--pace", pace, "--duration", "4", "--fps", "6", "--size", "60x20", "--color", "none", "--frame", "11", r.Dir)
-		return out
+	// A picture at a date is the state of a frame, which a schedule by time
+	// puts elsewhere than a schedule by commits on a history with long silences.
+	frame := func(pace string) []byte {
+		out := pngPath(t)
+		if code, _, errOut := runCmd("-o", out, "--pace", pace, "--duration", "4", "--fps", "6", "--size", "640x384", "--at", "2001-02-10", r.Dir); code != 0 {
+			t.Fatalf("%s: exit %d: %s", pace, code, errOut)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
 	}
-	if frame("commits") == frame("time") {
-		t.Error("frame 11 is the same with both paces")
+	if bytes.Equal(frame("commits"), frame("time")) {
+		t.Error("the picture is the same with both paces")
 	}
 }
 
-func TestSnapshotFrameRangeIsTheResolvedLength(t *testing.T) {
+func TestPictureDatesFollowTheResolvedLength(t *testing.T) {
 	file := writeTimes(t, "h.json", false, steadyTimes(400, 2400))
-	h := make([]history.Commit, 400)
-	for i, ct := range steadyTimes(400, 2400) {
-		h[i].CTime = ct
+	if code, _, errOut := runCmd("-o", pngPath(t), "--size", "640x384", "--duration", "auto", "--fps", "4", "--at", "2001-01-01", file); code != 0 {
+		t.Errorf("the first date: exit %d: %s", code, errOut)
 	}
-	frames := int(replay.AutoSeconds(h)) * 4
-	code, _, errOut := runCmd("snapshot", "--duration", "auto", "--fps", "4", "--frame", strconv.Itoa(frames+1), file)
-	if want := fmt.Sprintf("--frame must be between 1 and %d", frames); code != 2 || !strings.Contains(errOut, want) {
-		t.Errorf("exit %d, %q, want %q", code, errOut, want)
-	}
-	if code, _, errOut := runCmd("snapshot", "--duration", "auto", "--fps", "4", "--frame", strconv.Itoa(frames), "--color", "none", file); code != 0 {
-		t.Errorf("the last frame: exit %d: %s", code, errOut)
+	if code, _, errOut := runCmd("-o", pngPath(t), "--size", "640x384", "--duration", "auto", "--fps", "4", "--at", "2100-01-01", file); code != 1 || !strings.Contains(errOut, "no frame at or after 2100-01-01") {
+		t.Errorf("after the last: exit %d: %s", code, errOut)
 	}
 }
 
@@ -354,9 +350,10 @@ func TestPacingLineIsNotWrittenWithoutATerminal(t *testing.T) {
 	if strings.Contains(out, "(auto)") || strings.Contains(out, "replay:") || strings.Contains(out, "pace by") {
 		t.Error("the pacing line is in the standard output")
 	}
-	code, out, errOut = runCmd("snapshot", "--pace", "auto", "--duration", "auto", "--fps", "1", "--frame", "1", "--color", "none", file)
-	if code != 0 || errOut != "" || strings.Contains(out, "(auto)") || strings.Contains(out, "pace by") {
-		t.Errorf("snapshot: exit %d, stderr %q", code, errOut)
+	// A file says it on the standard error, as it always did, and writes nothing to the output.
+	code, out, errOut = runCmd("-o", pngPath(t), "--size", "640x384", "--pace", "auto", "--duration", "auto", "--fps", "1", file)
+	if code != 0 || out != "" || !strings.Contains(errOut, "pace by") {
+		t.Errorf("png: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
 
@@ -414,14 +411,10 @@ func TestDurationFlagValue(t *testing.T) {
 }
 
 func TestHelpNamesTheFlags(t *testing.T) {
-	_, _, errOut := runCmd("-h")
-	for _, want := range []string{"-pace", "-duration", "auto", "(default auto)"} {
-		if !strings.Contains(errOut, want) {
+	_, out, _ := runCmd("terminal", "-h")
+	for _, want := range []string{"--pace", "--duration", "auto", "(default auto)"} {
+		if !strings.Contains(out, want) {
 			t.Errorf("the help does not mention %q", want)
 		}
-	}
-	_, _, errOut = runCmd("snapshot", "-h")
-	if !strings.Contains(errOut, "-pace") {
-		t.Error("the help of snapshot does not mention -pace")
 	}
 }

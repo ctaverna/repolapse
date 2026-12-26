@@ -128,7 +128,7 @@ func TestRenderEqualsTheTerminalPicture(t *testing.T) {
 			if err != nil || cols != size[0] || rows != size[1] {
 				t.Fatalf("%v step %d: %dx%d, %v", size, step, cols, rows, err)
 			}
-			// The terminal's way, as `repolapse snapshot` does it.
+			// The terminal's way, as the terminal command does it.
 			city := replay.Build(h, "demo", replay.Timing{Frames: 120}, 12)
 			city.SetLayout(skyline.NewLayout(size[0], size[1]))
 			for f := 1; f <= step; f++ {

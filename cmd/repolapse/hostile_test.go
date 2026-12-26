@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
+	"os"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	tcolor "github.com/ctaverna/repolapse/internal/out/term"
+	"github.com/ctaverna/repolapse/internal/replay"
 	"github.com/ctaverna/repolapse/internal/scene/skyline"
+	"github.com/ctaverna/repolapse/internal/source"
 	"github.com/ctaverna/repolapse/internal/testrepo"
 )
 
@@ -110,22 +115,35 @@ func TestStatsOutputHoldsNothingFromTheRepositoryThatCommandsATerminal(t *testin
 	}
 }
 
-func TestSnapshotHoldsNothingFromTheRepositoryThatCommandsATerminal(t *testing.T) {
+// frameText draws the first frame of the replay of a repository for a terminal
+// with the colours of mode, as the player does.
+func frameText(t *testing.T, dir, mode string) string {
+	t.Helper()
+	src, err := source.Open(context.Background(), dir, source.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = src.Close() }()
+	m, err := tcolor.ParseMode(mode, os.Getenv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := replay.DefaultPacing.Resolve(src.History, 1)
+	rp := replay.New(src.History, src.Meta.Name, resolved.Timing, 1)
+	rp.SetSize(100, 30)
+	return tcolor.Encode(rp.Grid(1), m)
+}
+
+func TestTheFramesOfTheTerminalHoldNothingFromTheRepositoryThatCommandsATerminal(t *testing.T) {
 	r := hostileRepo(t)
 	// Without colour there is no escape at all.
-	code, out, errOut := runCmd("snapshot", "--frame", "1", "--duration", "1", "--fps", "1", "--size", "100x30", "--color", "none", r.Dir)
-	if code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
-	assertClean(t, "snapshot, no colour", strings.ReplaceAll(out, "\r\n", "\n"))
+	out := frameText(t, r.Dir, "none")
+	assertClean(t, "terminal, no colour", strings.ReplaceAll(out, "\r\n", "\n"))
 
 	// With colour, the escapes are the encoder's colour changes and nothing else.
-	code, out, errOut = runCmd("snapshot", "--frame", "1", "--duration", "1", "--fps", "1", "--size", "100x30", "--color", "truecolor", r.Dir)
-	if code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
+	out = frameText(t, r.Dir, "truecolor")
 	own := regexp.MustCompile("\x1b\\[[0-9;]*m")
-	assertClean(t, "snapshot, true colour", strings.ReplaceAll(own.ReplaceAllString(out, ""), "\r\n", "\n"))
+	assertClean(t, "terminal, true colour", strings.ReplaceAll(own.ReplaceAllString(out, ""), "\r\n", "\n"))
 	if strings.Contains(out, "PWNED") {
 		t.Errorf("the text of a title sequence came through: it should have been cleaned to spaces")
 	}
