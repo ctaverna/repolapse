@@ -45,8 +45,9 @@ func TestSnapshotAt(t *testing.T) {
 	r := replayRepo(t)
 	// Commits are six hours apart from 2001-01-01 16:00: the third is the
 	// first on 2001-01-02. With five frames for five commits, each frame is
-	// one commit ahead (see Schedule), so frame 2 has applied three.
-	args := []string{"snapshot", "--at", "2001-01-02", "--duration", "1", "--fps", "5", "--size", "80x24", "--color", "none", r.Dir}
+	// one commit ahead (see Schedule), so frame 2 has applied three. That is
+	// the schedule of --pace commits, so the test names it.
+	args := []string{"snapshot", "--at", "2001-01-02", "--pace", "commits", "--duration", "1", "--fps", "5", "--size", "80x24", "--color", "none", r.Dir}
 	code, out, errOut := runCmd(args...)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
@@ -64,7 +65,7 @@ func TestSnapshotAt(t *testing.T) {
 
 func mustSnapshot(t *testing.T, dir, frame string) string {
 	t.Helper()
-	code, out, errOut := runCmd("snapshot", "--frame", frame, "--duration", "1", "--fps", "5", "--size", "80x24", "--color", "none", dir)
+	code, out, errOut := runCmd("snapshot", "--frame", frame, "--pace", "commits", "--duration", "1", "--fps", "5", "--size", "80x24", "--color", "none", dir)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}

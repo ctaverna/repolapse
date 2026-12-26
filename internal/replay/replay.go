@@ -24,10 +24,10 @@ func FrameCount(duration float64, fps int) int {
 }
 
 // Build makes the city of a history: the plan from the whole history, the
-// schedule that spreads the commits over frames, and the name shown in the
-// header (not set when name is empty).
-func Build(h *history.History, name string, frames, fps int) *skyline.City {
-	c := skyline.New(plan.Build(h, 0), h, skyline.Schedule(h.Commits, frames), fps)
+// schedule that spreads the commits over the frames of the timing, and the
+// name shown in the header (not set when name is empty).
+func Build(h *history.History, name string, timing Timing, fps int) *skyline.City {
+	c := skyline.New(plan.Build(h, 0), h, timing.Schedule(h.Commits), fps)
 	if name != "" {
 		c.SetName(name)
 	}
@@ -40,6 +40,7 @@ func Build(h *history.History, name string, frames, fps int) *skyline.City {
 type Replay struct {
 	h      *history.History
 	name   string
+	timing Timing
 	frames int
 	fps    int
 	w, h2  int
@@ -49,16 +50,17 @@ type Replay struct {
 	applied int
 }
 
-// New prepares a replay of frames frames at fps frames per second, in the
-// default look.
-func New(h *history.History, name string, frames, fps int) *Replay {
-	r := &Replay{h: h, name: name, frames: max(1, frames), fps: max(1, fps), w: defaultW, h2: defaultH, look: DefaultLook()}
+// New prepares a replay with the frames and the pace of timing, at fps frames
+// per second, in the default look.
+func New(h *history.History, name string, timing Timing, fps int) *Replay {
+	timing.Frames = max(1, timing.Frames)
+	r := &Replay{h: h, name: name, timing: timing, frames: timing.Frames, fps: max(1, fps), w: defaultW, h2: defaultH, look: DefaultLook()}
 	r.reset()
 	return r
 }
 
 func (r *Replay) reset() {
-	r.scene = r.look.Build(r.h, r.name, r.frames, r.fps)
+	r.scene = r.look.Build(r.h, r.name, r.timing, r.fps)
 	r.scene.SetSize(r.w, r.h2)
 	r.applied = 0
 }
@@ -70,6 +72,19 @@ func (r *Replay) SetLook(l Look) {
 	r.look = l
 	r.reset()
 }
+
+// SetTiming changes the number of frames and the pace. The replay starts
+// again from the first frame; Steps changes with the frames. The history is not
+// read again.
+func (r *Replay) SetTiming(t Timing) {
+	t.Frames = max(1, t.Frames)
+	r.timing = t
+	r.frames = t.Frames
+	r.reset()
+}
+
+// Timing is the number of frames and the pace of the replay.
+func (r *Replay) Timing() Timing { return r.timing }
 
 // Look is the look of the replay.
 func (r *Replay) Look() Look { return r.look }

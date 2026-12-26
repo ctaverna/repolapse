@@ -14,6 +14,7 @@ import (
 
 	"github.com/ctaverna/repolapse/internal/histfile"
 	"github.com/ctaverna/repolapse/internal/history"
+	"github.com/ctaverna/repolapse/internal/pathfilter"
 )
 
 // Source is an opened history. Close it when done: it removes whatever was
@@ -22,6 +23,8 @@ type Source struct {
 	History *history.History
 	// Meta describes where the history comes from. Name is always set.
 	Meta histfile.Meta
+	// Filtered says what Options.Filter kept. It is nil without a filter.
+	Filtered *history.Stats
 
 	cleanup func() error
 }
@@ -45,12 +48,32 @@ type Options struct {
 	history.Options
 	// CloneTimeout limits a clone of a URL. Zero means DefaultCloneTimeout.
 	CloneTimeout time.Duration
+	// Filter chooses the paths to keep. Nil keeps them all.
+	Filter *pathfilter.Filter
 }
+
+// ErrNoFiles is returned when the filter keeps no path of the history.
+var ErrNoFiles = history.ErrNoFiles
 
 // Open reads the history named by arg: an https URL, a history file (a path
 // ending in .json or .gz, or one that starts like JSON or gzip), or a
-// directory.
+// directory. The filter, if any, is applied last, so everything that reads
+// the Source sees only what it keeps.
 func Open(ctx context.Context, arg string, o Options) (*Source, error) {
+	s, err := open(ctx, arg, o)
+	if err != nil || o.Filter == nil {
+		return s, err
+	}
+	h, stats, err := history.Filter(s.History, o.Filter.Selected)
+	if err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	s.History, s.Filtered = h, &stats
+	return s, nil
+}
+
+func open(ctx context.Context, arg string, o Options) (*Source, error) {
 	if isURL(arg) {
 		return openURL(ctx, arg, o)
 	}

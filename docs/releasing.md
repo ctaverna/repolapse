@@ -5,8 +5,8 @@ A release is made by pushing a tag. The workflow in `.github/workflows/release.y
 
 1. runs `go vet` and `go test` again on the tagged commit;
 2. builds a static binary (no cgo) for macOS, Linux and Windows, on `amd64` and `arm64`;
-3. packs each as `repolapse_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows), with `LICENSE` and
-   `README.md`, and writes `checksums.txt`;
+3. packs each as `repolapse_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows), with `LICENSE`,
+   `THIRD-PARTY-LICENSES.txt` and `README.md`, and writes `checksums.txt`;
 4. creates the GitHub release, with notes made from the commits;
 5. pushes a Homebrew cask to `ctaverna/homebrew-tap` and a Scoop manifest to
    `ctaverna/scoop-bucket`.
@@ -109,3 +109,9 @@ steps. Then delete the hook.
 
 Signed checksums or build attestations, a list of the software inside (SBOM), packages for winget,
 `.deb` and `.rpm`, and a container image. None is needed to install the program.
+
+## The licences of the libraries
+
+`THIRD-PARTY-LICENSES.txt` holds the licences of the Go modules linked into the binary and of the Go
+Mono font, copied from the module cache. When a dependency changes, run
+`scripts/third-party-licenses.sh` and commit the result; a test fails while the file is out of date.

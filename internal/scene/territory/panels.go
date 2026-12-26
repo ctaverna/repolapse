@@ -91,12 +91,12 @@ func (m *Map) drawPanels(g *cell.Grid, p panels) {
 			cur, n = c.Author, m.counts[m.aidx[c.Author]]
 		}
 		g.Fill(p.boardX, p.boardY+p.boardN+2, p.boardW, 1, background)
-		skyline.DrawBoard(g, p.boardX, p.boardY, p.boardN, p.boardW, "TOP AUTHORS", m.Authors(p.boardN), m.color, cur, n)
+		skyline.DrawBoard(g, p.boardX, p.boardY, p.boardN, p.boardW, "TOP AUTHORS", m.Authors(p.boardN), m.Color, cur, n)
 	}
 }
 
-// color is the colour of an author by name.
-func (m *Map) color(name string) cell.RGB {
+// Color is the colour of an author by name.
+func (m *Map) Color(name string) cell.RGB {
 	if i, ok := m.aidx[name]; ok {
 		return m.colors[i]
 	}

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   parseParams, checkSrc, stepAt, startOf, formatTime, Clock, readLimited, enabledIn, listOf, addressOf,
+  describePacing, keepPlace,
 } from '../logic.js';
 
 test('parseParams reads the address, with defaults and limits', () => {
-  assert.deepEqual(parseParams(''), { src: '', duration: 60, fps: 24, style: '', scenery: '', hud: '', t: 0, loop: false, embed: false, options: false, controls: false, font: 0 });
+  assert.deepEqual(parseParams(''), { src: '', duration: null, pace: null, hasStart: false, fps: 24, style: '', scenery: '', hud: '', t: 0, loop: false, embed: false, options: false, controls: false, font: 0, exclude: [], only: [], highlight: '', warnings: [] });
   const p = parseParams('?src=https%3A%2F%2Fexample.org%2Fa.json.gz&duration=30&fps=24&t=5.5&loop=1&embed=1');
-  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, fps: 24, style: '', scenery: '', hud: '', t: 5.5, loop: true, embed: true, options: false, controls: false, font: 0 });
+  assert.deepEqual(p, { src: 'https://example.org/a.json.gz', duration: 30, pace: null, hasStart: true, fps: 24, style: '', scenery: '', hud: '', t: 5.5, loop: true, embed: true, options: false, controls: false, font: 0, exclude: [], only: [], highlight: '', warnings: [] });
   assert.equal(parseParams('?embed=1&options=1').options, true);
   assert.equal(parseParams('?options=yes').options, false);
   assert.equal(parseParams('?embed=1&controls=1').controls, true);
@@ -19,14 +20,76 @@ test('parseParams reads the address, with defaults and limits', () => {
   assert.equal(parseParams('?fps=0').fps, 24);
   assert.equal(parseParams('?fps=1000').fps, 24);
   assert.equal(parseParams('?fps=abc').fps, 24);
-  assert.equal(parseParams('?duration=-3').duration, 60);
-  assert.equal(parseParams('?duration=100000').duration, 60);
+  // The default length is the program's, so an invalid one is null.
+  assert.equal(parseParams('?duration=-3').duration, null);
+  assert.equal(parseParams('?duration=100000').duration, null);
+  assert.equal(parseParams('?duration=0.05').duration, null);
+  assert.equal(parseParams('?duration=abc').duration, null);
+  assert.equal(parseParams('?duration=').duration, null);
   assert.equal(parseParams('?t=-1').t, 0);
   assert.equal(parseParams('?fps=12.4').fps, 12);
   assert.equal(parseParams('?scenery=trees,%20traffic').scenery, 'trees, traffic');
   assert.equal(parseParams('?hud=none').hud, 'none');
   assert.equal(parseParams('?hud=%3Cscript%3E').hud, '');
   assert.equal(parseParams('?scenery=' + 'a'.repeat(81)).scenery, '');
+});
+
+test('parseParams reads the filters and the highlight', () => {
+  const p = parseParams('?exclude=vendor,*.pb.go&only=src%2Fcmd&highlight=Ada%20Lovelace');
+  assert.deepEqual(p.exclude, ['vendor', '*.pb.go']);
+  assert.deepEqual(p.only, ['src/cmd']);
+  assert.equal(p.highlight, 'Ada Lovelace');
+  assert.deepEqual(p.warnings, []);
+  // Percent-encoded spaces and letters outside ASCII, in patterns and names.
+  const q = parseParams('?only=%C3%9Cber%20uns,docs%2F%C3%A7a%20va&highlight=Zo%C3%AB%20%C3%9Cnal');
+  assert.deepEqual(q.only, ['Über uns', 'docs/ça va']);
+  assert.equal(q.highlight, 'Zoë Ünal');
+  // An encoded comma is a comma: it splits, so it is never part of a pattern.
+  assert.deepEqual(parseParams('?exclude=a%2Cb').exclude, ['a', 'b']);
+  // Brackets, stars and backslashes are patterns, not markup, and go through as they are.
+  assert.deepEqual(parseParams('?exclude=%5Bab%5D*%5C%3F').exclude, ['[ab]*\\?']);
+  // Nothing given, nothing to say.
+  for (const search of ['', '?exclude=', '?only=&highlight=', '?highlight=']) {
+    const e = parseParams(search);
+    assert.deepEqual([e.exclude, e.only, e.highlight, e.warnings], [[], [], '', []], search);
+  }
+  // An empty item between commas stays: the program refuses an empty pattern, with a message.
+  assert.deepEqual(parseParams('?exclude=a,,b').exclude, ['a', '', 'b']);
+  // Text that looks like markup is only text.
+  const x = parseParams('?exclude=%3Cscript%3Ealert(1)%3C%2Fscript%3E&highlight=%3Cimg%20src%3Dx%3E');
+  assert.deepEqual(x.exclude, ['<script>alert(1)</script>']);
+  assert.equal(x.highlight, '<img src=x>');
+});
+
+test('parseParams ignores a filter or a name over the limits, with a warning', () => {
+  const items = (n, text = 'p') => Array.from({ length: n }, (_, i) => `${text}${i}`).join(',');
+  assert.equal(parseParams(`?exclude=${items(20)}`).exclude.length, 20);
+  assert.deepEqual(parseParams(`?exclude=${items(21)}`).exclude, []);
+  assert.deepEqual(parseParams(`?only=${items(21)}`).only, []);
+  assert.deepEqual(parseParams(`?only=${items(21)}`).warnings, ['The only list was ignored: it has more than 20 patterns.']);
+  // The other list and the highlight stay.
+  const mixed = parseParams(`?exclude=${items(21)}&only=src&highlight=Ada`);
+  assert.deepEqual([mixed.exclude, mixed.only, mixed.highlight], [[], ['src'], 'Ada']);
+  assert.equal(mixed.warnings.length, 1);
+  // 100 characters, not bytes: 100 letters outside ASCII are accepted, 101 are not.
+  assert.equal(parseParams('?only=' + 'é'.repeat(100)).only.length, 1);
+  assert.deepEqual(parseParams('?only=' + 'é'.repeat(101)).only, []);
+  assert.equal(parseParams('?only=' + 'a'.repeat(100)).only.length, 1);
+  assert.deepEqual(parseParams('?exclude=ok,' + 'a'.repeat(101)).exclude, []);
+  assert.match(parseParams('?exclude=' + 'a'.repeat(101)).warnings[0], /^The exclude list was ignored: a pattern is longer than 100 characters\.$/);
+  assert.equal(parseParams('?highlight=' + 'a'.repeat(100)).highlight, 'a'.repeat(100));
+  assert.equal(parseParams('?highlight=' + 'é'.repeat(100)).highlight, 'é'.repeat(100));
+  const long = parseParams('?highlight=' + 'a'.repeat(101));
+  assert.equal(long.highlight, '');
+  assert.deepEqual(long.warnings, ['The highlight was ignored: the name is longer than 100 characters.']);
+  // Control characters in a name.
+  for (const bad of ['%00', '%0A', '%1B', '%7F', '%C2%85']) {
+    const c = parseParams(`?highlight=Ada${bad}`);
+    assert.equal(c.highlight, '', bad);
+    assert.deepEqual(c.warnings, ['The highlight was ignored: the name has control characters.'], bad);
+  }
+  // The warning never holds what was given.
+  assert.ok(!parseParams('?highlight=' + 'x'.repeat(101)).warnings[0].includes('xxx'));
 });
 
 test('checkSrc accepts https and relative addresses, nothing else', () => {
@@ -161,4 +224,80 @@ test('the lists for the program and for the address', () => {
 test('the style in the address is a plain word', () => {
   assert.equal(parseParams('?style=skyline').style, 'skyline');
   assert.equal(parseParams('?style=../x').style, '');
+});
+
+test('parseParams reads the length: a number, auto, or nothing', () => {
+  assert.equal(parseParams('?duration=0.1').duration, 0.1);
+  assert.equal(parseParams('?duration=600').duration, 600);
+  assert.equal(parseParams('?duration=auto').duration, 'auto');
+  assert.equal(parseParams('?duration=%20AUTO%20').duration, 'auto');
+  assert.equal(parseParams('?duration=automatic').duration, null);
+  assert.equal(parseParams('?duration=NaN').duration, null);
+  assert.equal(parseParams('?duration=Infinity').duration, null);
+  // A length that is not valid is left out with no message, as before.
+  assert.deepEqual(parseParams('?duration=-3').warnings, []);
+});
+
+test('parseParams reads the pace, and says when it is unknown', () => {
+  for (const pace of ['commits', 'time', 'auto']) assert.equal(parseParams(`?pace=${pace}`).pace, pace);
+  assert.equal(parseParams('?pace=%20Time%20').pace, 'time');
+  assert.equal(parseParams('?pace=AUTO').pace, 'auto');
+  assert.equal(parseParams('').pace, null);
+  assert.equal(parseParams('?pace=').pace, null);
+  assert.deepEqual(parseParams('?pace=').warnings, []);
+  const bad = parseParams('?pace=weekly');
+  assert.equal(bad.pace, null);
+  assert.equal(bad.warnings.length, 1);
+  assert.match(bad.warnings[0], /pace was ignored/);
+  // Markup is only ever text: it is not kept, and the message does not repeat it.
+  const markup = parseParams('?pace=%3Cimg%20src%3Dx%3E');
+  assert.equal(markup.pace, null);
+  assert.doesNotMatch(markup.warnings.join(), /</);
+});
+
+test('parseParams tells whether the address has a start time', () => {
+  assert.equal(parseParams('').hasStart, false);
+  assert.equal(parseParams('?t=12').hasStart, true);
+  assert.equal(parseParams('?t=0').hasStart, true);
+  assert.equal(parseParams('?duration=30&pace=time').hasStart, false);
+  assert.equal(parseParams('?t=12&duration=30&pace=time').hasStart, true);
+  // The start itself is as before.
+  assert.equal(parseParams('?t=12').t, 12);
+  assert.equal(parseParams('?t=-1').t, 0);
+});
+
+test('describePacing says which part came from auto', () => {
+  const info = (seconds, pace, autoDuration, autoPace) => ({ seconds, pace, autoDuration, autoPace });
+  assert.deepEqual(describePacing(info(49, 'time', true, true)), {
+    line: '49 s, by date (both chosen automatically)',
+    description: 'Length 49 seconds, chosen automatically. Pace by date, chosen automatically.',
+  });
+  assert.deepEqual(describePacing(info(30, 'commits', false, false)), {
+    line: '30 s, by commit',
+    description: 'Length 30 seconds. Pace by commit.',
+  });
+  assert.deepEqual(describePacing(info(49, 'commits', true, false)), {
+    line: '49 s (chosen automatically), by commit',
+    description: 'Length 49 seconds, chosen automatically. Pace by commit.',
+  });
+  assert.deepEqual(describePacing(info(1, 'time', false, true)), {
+    line: '1 s, by date (chosen automatically)',
+    description: 'Length 1 second. Pace by date, chosen automatically.',
+  });
+  assert.equal(describePacing(info(0.1234, 'time', false, false)).line, '0.1 s, by date');
+});
+
+test('keepPlace keeps the share of the frames, and the place in the held picture', () => {
+  // 100 frames and a held picture of 36 steps become 200 frames.
+  assert.equal(keepPlace(1, 100, 200, 236), 2);
+  assert.equal(keepPlace(50, 100, 200, 236), 100);
+  assert.equal(keepPlace(100, 100, 200, 236), 200);
+  assert.equal(keepPlace(101, 100, 200, 236), 201);
+  assert.equal(keepPlace(136, 100, 200, 236), 236);
+  // Shorter: never below 1, never past the end.
+  assert.equal(keepPlace(1, 200, 100, 136), 1);
+  assert.equal(keepPlace(3, 200, 10, 46), 1);
+  assert.equal(keepPlace(200, 200, 100, 136), 100);
+  assert.equal(keepPlace(230, 200, 100, 136), 130);
+  assert.equal(keepPlace(500, 200, 100, 136), 136);
 });

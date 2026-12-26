@@ -2,6 +2,7 @@ package skyline
 
 import (
 	"hash/crc32"
+	"math"
 	"sort"
 
 	"github.com/ctaverna/repolapse/internal/cell"
@@ -58,12 +59,62 @@ func AuthorColors(commits []history.Commit) map[string]cell.RGB { return authorC
 // UnknownAuthor is the colour of an author not in the history.
 func UnknownAuthor() cell.RGB { return unknownAuthor }
 
+const (
+	// greyFactor is how bright the grey of an author that is not highlighted
+	// is, compared with the luma of their own colour, and greyMin the least
+	// brightness it may have. The minimum keeps a name drawn in that grey
+	// readable on the dark panels of the board and the ticker: see
+	// TestGreyContrast, which holds it to a WCAG contrast of 4.5.
+	greyFactor = 0.70
+	greyMin    = 136
+	// GreyFlash is the most a tile or window of an author in grey goes toward
+	// white when its file is added or changed, while a highlight is on. The
+	// highlighted author's flash is not limited: the flash must not make the
+	// authors in the background the brightest thing in the picture.
+	GreyFlash = 0.2
+)
+
+// Grey is the colour of an author that is not highlighted: the luma of c,
+// darkened by greyFactor, so the authors keep some of their difference in
+// brightness, and no darker than greyMin.
+func Grey(c cell.RGB) cell.RGB {
+	y := (0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)) * greyFactor
+	v := uint8(math.Min(255, math.Max(greyMin, y+0.5)))
+	return cell.RGB{R: v, G: v, B: v}
+}
+
+// SetHighlight draws the authors called names in their colour and every other
+// author in grey. No name, or only an empty one, turns the highlight off. The names are the authors
+// as the history spells them: several spellings of one name can be given. The
+// colours of the authors are not recomputed, so a highlighted author keeps
+// theirs.
+func (c *City) SetHighlight(names ...string) {
+	c.highlight = nil
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if c.highlight == nil {
+			c.highlight = make(map[string]bool, len(names))
+		}
+		c.highlight[n] = true
+	}
+}
+
+// Dimmed tells whether the author is drawn in grey: a highlight is on and the
+// author is not one of those it names.
+func (c *City) Dimmed(author string) bool { return c.highlight != nil && !c.highlight[author] }
+
 // Color is the colour of an author.
 func (c *City) Color(author string) cell.RGB {
-	if col, ok := c.colors[author]; ok {
-		return col
+	col, ok := c.colors[author]
+	if !ok {
+		col = unknownAuthor
 	}
-	return unknownAuthor
+	if c.Dimmed(author) {
+		return Grey(col)
+	}
+	return col
 }
 
 // hsv converts hue, saturation and value, each in 0..1, to a colour.

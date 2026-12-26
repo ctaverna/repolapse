@@ -15,7 +15,7 @@ are buildings that rise floor by floor; a **treemap**, where files are tiles on 
 `git log`; no server. A history can also be shared as a file and played in the browser (see below).
 
 *Above: the first years of Bitcoin, from 2009 to 2012, in each view, five seconds each. A normal
-replay lasts 60 seconds.*
+replay lasts from 10 seconds to two minutes, by the size of the history.*
 
 More histories, each with a note on what to watch, are in the
 [gallery](https://ctaverna.github.io/projects/repolapse/gallery/?utm_source=github).
@@ -67,7 +67,7 @@ xattr -d com.apple.quarantine repolapse
 repolapse /path/to/any/repo
 ```
 
-The replay takes 60 seconds. The last picture then stays on screen for three seconds, with a
+The replay takes from 10 seconds to two minutes, by the history (see [Pace and length](#pace-and-length)). The last picture then stays on screen for three seconds, with a
 summary on it. Press `q` to quit at any time; Ctrl+C works too.
 
 You need a terminal of at least 80×24 (120×40 looks best) and, for the full colours, one with true
@@ -108,11 +108,15 @@ repolapse [options] REPO
 | Option | Default | What it does |
 |---|---|---|
 | `--since DATE`, `--until DATE` | whole history | the window to replay, passed to `git log` |
-| `--duration SECONDS` | 60 | length of the replay |
+| `--only PATTERN` | everything | keep only the files that match (see [Some of the files](#some-of-the-files)) |
+| `--exclude PATTERN` | nothing | leave out the files that match |
+| `--duration SECONDS` | `auto` | length of the replay in seconds, or `auto` to take it from the history (see [Pace and length](#pace-and-length)) |
+| `--pace PACE` | `auto` | how the screen time is shared among the commits: `commits`, `time` or `auto` (see [Pace and length](#pace-and-length)) |
 | `--fps N` | 24 | frames per second |
 | `--color MODE` | `auto` | `auto`, `truecolor`, `256`, `16` or `none`; `auto` looks at `COLORTERM`, `TERM` and `NO_COLOR` |
 | `--style NAME` | `skyline` | how the history is shown: `skyline` (the city), `treemap` or `petri` (see [What you see](#what-you-see)) |
 | `--scenery LIST` | `all` | what is drawn besides the data: `all`, `none`, or a list of the style's own (below) |
+| `--highlight NAME` | none | draw the author called NAME in their colour and every other author in grey, in every style, on the board, the ticker and the traffic. The whole name, any case, as in the history after `.mailmap` and after the filters; an unknown name exits with status 1. It has no visible effect with `--color none`, and does not change `--plain` |
 | `--hud LIST` | `header,board,calendar,ticker` | which panels are drawn, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` |
 
 The panels are the header on top (name, date, counts), the billboard of the busiest authors, the
@@ -131,6 +135,80 @@ last picture is held. The scenery is what each style draws to look alive, and ca
 Keys: `q` quits; Ctrl+C quits with exit code 130. The terminal is always put back as it was,
 whatever way the program ends. If you resize the window, the picture adjusts and the replay goes on.
 
+### Some of the files
+
+`--exclude` leaves out files that say little, such as vendored or generated ones, and `--only`
+replays a part of the repository. Both can be given more than once; `--exclude` wins over `--only`.
+
+```bash
+repolapse --exclude vendor --exclude '*.pb.go' my-repo
+repolapse --only src/runtime --exclude testdata go
+```
+
+The picture is laid out on the files that are left, and the counts, the authors and their colours
+follow them. A commit that changes none of them is not shown, and neither is a commit
+with no changes at all, as most merges are.
+
+A pattern looks like a line of `.gitignore`. Quote it, so that your shell does not expand it:
+
+| Pattern | What it matches |
+|---|---|
+| `vendor`, `*.pb.go` | with no `/`: a file or a folder of that name, at any depth |
+| `vendor/` | only a folder, at any depth |
+| `src/gen`, `/vendor` | with a `/` before the end: from the root of the repository |
+| `**/testdata`, `src/**/gen` | `**` is any number of folders, or none |
+| `*`, `?`, `[a-z]`, `[!a-z]` | inside a name: any characters, one character, one of a set, one not in it |
+| `\*` | the character after the backslash, as it is |
+
+A folder that matches takes everything in it. Upper and lower case differ. The options work for
+`snapshot`, `stats` and `export` too, and for a history file; in an anonymized one, the names to
+match are the labels.
+
+### One author
+
+`--highlight NAME` draws one author in their usual colour and every other author in grey, in the
+skyline, the treemap and the petri dish, and on the board, the ticker and the traffic. It follows
+one person's work without changing what is replayed:
+
+```bash
+repolapse --highlight "Ada Lovelace" my-repo
+repolapse --only src --highlight "ada lovelace" my-repo   # any case, but the whole name
+```
+
+The name is the author's whole name, in any case, as the history gives it (after `.mailmap`). When
+the history has the name in two spellings that differ only by case, both are highlighted. It is
+looked up after the filters, so an author with no commit left is unknown. With `--color none` there
+is no colour to turn grey and the option has no visible effect. `--plain` is not changed.
+
+### Pace and length
+
+`--pace` chooses how the length of the replay is shared among the commits. The length itself is
+`--duration`; the pace does not change it, nor the number of frames.
+
+| `--pace` | Screen time |
+|---|---|
+| `commits` | the same for every commit, with a small bonus for a silence of more than seven days. This is the pace of the versions before `--pace` existed: give it, and `--duration 60`, to get their replay |
+| `time` | follows the committer times: a quiet month looks quiet and a busy week looks busy. No silence takes more than 2% of the replay (with fewer than 200 silences, no more than 4 times the mean silence; no cap at all with 4 silences or fewer), so a gap of years does not hold the picture; every silence below that keeps its proportions |
+| `auto` (the default) | `time` when it gives a lively picture, that is when no more than half of the frames are still and no more than 5% of the commits come in one frame, and `commits` otherwise (a very small history, or one imported in a day) |
+
+`--duration auto` takes the length from the history: about `5.2 × W^0.25 × N^0.12` seconds, with W
+the weeks that have a commit and N the commits, at most half a second for each commit, then
+between 10 and 120 seconds, in whole seconds. A few months come out at about 15 to 30 seconds and
+decades at one to two minutes. It is worked out on the history that is left after `--since`,
+`--until` and the filters, and is the same on every run. The picture held at the end of the replay
+(3 seconds, 12 with the summary) is not counted in the length.
+
+```bash
+repolapse --pace time my-repo
+repolapse --pace auto --duration auto my-repo   # says what it chose, on a terminal
+```
+
+On a terminal, when `auto` was used, one line says what it chose before the picture, for example
+`replay: 49 s (auto), pace by time (auto)`. Nothing is added to the output of `--plain` or `snapshot`.
+Both options work for `snapshot` and for a history file, with its pace taken from the committer
+times it holds; `export` and `stats` do not take them, and a history file does not record them.
+The pace follows the committer time of each commit; the date shown on screen is the author date.
+
 ### One frame
 
 `repolapse snapshot` draws a single frame of the replay, handy for looking at a moment of a
@@ -142,14 +220,14 @@ repolapse snapshot --frame 300 --size 100x30 go         # frame 300, on a 100×3
 repolapse snapshot --summary go                         # the picture that stays at the end
 ```
 
-It takes `--since`, `--until`, `--duration`, `--fps` and `--color` like the replay, plus
-`--size WIDTHxHEIGHT` (default `120x40`).
+It takes `--since`, `--until`, `--only`, `--exclude`, `--highlight`, `--duration`, `--pace`, `--fps` and `--color` like the
+replay, plus `--size WIDTHxHEIGHT` (default `120x40`).
 
 ### Numbers only
 
 `repolapse stats` prints the size of a history without drawing anything: commits, authors, files
-and the first and last commit. It takes `--since` and `--until`. Use it to choose a window before a
-replay.
+and the first and last commit. It takes `--since`, `--until`, `--only` and `--exclude`. Use it
+to choose a window, or to try a pattern, before a replay.
 
 ```bash
 repolapse stats --since 2010-01-01T00:00:00 --until 2012-03-29T00:00:00 go
@@ -170,8 +248,76 @@ repolapse export --anonymize -o shape.json.gz my-repo  # share the shape, not th
 A name ending in `.gz` is compressed. `--anonymize` replaces author names, directory and file names
 and commit subjects by labels (`Author 1`, `dir-05`, `file-12`); the picture keeps its shape, but
 its colours change, because they come from the names. Without it, names and paths are written as they
-are. `--max-commits N` stops, instead of writing, a history with more commits. The format is
+are. With `--only` or `--exclude` the file holds only the files and the commits that are left, and
+does not say that something was left out. `--max-commits N` stops, instead of writing, a history with more commits. The format is
 described in [`docs/history-format.md`](docs/history-format.md).
+
+### Record a video or a GIF
+
+`repolapse record` writes the replay to a file you can share: an MP4 video, or an animated GIF. The
+program draws every picture itself, from the same frames as the web player, so no terminal is
+recorded and the result does not depend on yours. The extension of the file, in any case, chooses
+the format.
+
+```bash
+repolapse record -o go.mp4 go                                 # 1080p, 24 frames a second
+repolapse record -o petri.gif --style petri my-repo           # 800x448, 12 frames a second
+repolapse record -o story.mp4 --size vertical --until 2012-03-29T00:00:00 go
+```
+
+It takes the options that choose what is replayed and how it looks, with the same meaning: `--since`,
+`--until`, `--only`, `--exclude`, `--pace`, `--duration`, `--style`, `--scenery`, `--hud`,
+`--highlight` and `--clone-timeout`. It does not take `--color` or `--plain`: the file always has
+full colours. These are its own:
+
+| Option | Default | What it does |
+|---|---|---|
+| `-o FILE` | needed | the file to write, ending in `.mp4` or `.gif`. It is written under a temporary name next to it and renamed when it is complete, so an error or Ctrl+C leaves no partial file and an existing `FILE` as it was. A `FILE` that exists is replaced |
+| `--size SIZE` | `1080p` for MP4, `800x448` for GIF | the size in pixels, as `WxH` or a name (below). From 640x384 to 3840 on a side; both sides even for an MP4 |
+| `--fps N` | 24 for MP4, 12 for GIF | frames per second: 1 to 60 for an MP4, 1 to 50 for a GIF |
+| `--font FILE` | none | a TrueType or OpenType font (`.ttf`, `.otf`, `.ttc`) for the characters that the built-in font does not have (below) |
+
+| `--size` name | Pixels | Cells |
+|---|---|---|
+| `1080p` | 1920x1080 | 160x45 |
+| `720p` | 1280x720 | 160x45 |
+| `square` | 1080x1080 | 90x45 |
+| `vertical` | 1080x1920 | 90x80 |
+
+The picture is laid out on a grid of characters like the one in the terminal: a cell is the shorter
+side divided by 45 high, rounded down to an even number and never less than 16, and half of that
+wide. A size that is not a whole number of cells gets a black margin, and the file has exactly the
+size you asked for. Every frame of the replay and of the picture held at the end is in the file,
+once and in order, however slow the machine is, and the same input, options and version give the
+same GIF byte for byte on every system. An MP4 is the same picture, but its bytes depend on the
+version of ffmpeg.
+
+- **MP4 needs ffmpeg.** repolapse runs the `ffmpeg` it finds in your `PATH`, and does not download
+  it. It needs the `libx264` encoder, which the usual builds have. Install it with
+  `brew install ffmpeg` (macOS), `scoop install ffmpeg` or `winget install ffmpeg` (Windows), or
+  `sudo apt install ffmpeg`, `sudo dnf install ffmpeg` (Linux). Without it the command stops
+  before reading anything, with exit status 127 and this advice. The video is H.264 in 4:2:0, at a
+  constant rate and tagged as BT.709, with the index at the start of the file so that it plays
+  while it loads, and no sound. There is no option for the quality.
+- **A GIF needs nothing.** repolapse writes it by itself, one frame at a time, so a long replay does
+  not take more memory. Each frame holds only what changed. A GIF grows by about 0.2 to 0.3 MB for
+  each second, so with `--duration auto` it is at most 20 seconds long (the line on the standard
+  error says so); give `--duration` to ask for more. An MP4 with `--duration auto` has the length
+  of the replay.
+- **Names are in the pictures.** The names of authors and files are drawn as they are in the
+  history. To publish a file without them, write the history with `repolapse export --anonymize` and
+  record that file instead.
+- **Characters.** Block and line characters are drawn as rectangles, as in the web player, so
+  neighbouring cells meet exactly. Other characters are drawn with the built-in font, Go Mono, which
+  has Western Latin, but not Chinese, Japanese, Korean or Arabic. A character
+  that no font has is drawn as an empty box, and one line at the end says how many different
+  characters were missing. Give `--font` a font that has them: its first font is used (the first of
+  a collection), and only for the characters the built-in font does not have. Fonts of the system
+  are never looked for, since the result would change with the machine. A file that is not a font
+  exits with status 1 before the history is read.
+- **Progress and interruption.** On a terminal the standard error shows the percentage on one line, and
+  at the end one line gives the file, its size in pixels, its length and its weight. The standard
+  output stays empty. Ctrl+C stops with exit status 130, with no ffmpeg left running.
 
 ### In the browser
 
@@ -185,7 +331,7 @@ https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
 ```
 
 [`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
-`loop`, `embed`), how to put a player in another page, and how to build it.
+`loop`, `embed`, and `exclude`, `only` and `highlight`, which are the flags of the same name), how to put a player in another page, and how to build it.
 
 ## What you see
 
@@ -277,6 +423,10 @@ are no escape sequences. Names that come from the repository (authors, directori
 anything, so control characters in them (an escape, a bell, a tab, a line break) are written as
 spaces: a repository cannot send commands to your terminal, and cannot break the format.
 
+The number of frames and the `COMMIT i/total` of each frame follow `--duration` and `--pace`, which
+both default to `auto`, so they depend on the history. A script that needs the same frames on every
+history, or the schedule of the versions before `--pace` existed, gives `--duration 60 --pace commits`.
+
 ```
 FRAME <n> COMMIT <i>/<total> <YYYY-MM-DD> <short-hash>
 SCALE <files-per-floor>
@@ -339,4 +489,5 @@ Bug reports and ideas are welcome as issues. How releases are made is in
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). The licences of the libraries and of the font that the binary holds are in
+[`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt), which the release archives include.

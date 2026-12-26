@@ -61,10 +61,15 @@ jump around as files come and go.
 Wherever the order of a set could change the result, the code sorts explicitly, so the plan is
 the same on every run.
 
-## 3. The pace (`Schedule`)
+## 3. The pace (`Schedule`, `ScheduleTime`)
 
-The replay has `round(duration × fps)` frames. `Schedule` says, for each frame, how many commits
-have been applied by its end.
+The replay has `FrameCount(seconds, fps) = round(seconds × fps)` frames, at least one. The pace
+(`--pace`) decides how that length is shared among the commits; it does not change the number of
+frames. Both paces give, for each frame, how many commits have been applied by its end, with one
+shared function, `place`: frame `f` is at `t = total × f / frames`, every commit whose start is
+at most `t` is applied (at least one, and all of them at the last frame).
+
+**`commits`** (`Schedule`):
 
 - Time is shared equally between commits.
 - A silence of more than seven days between two commits adds a bonus of
@@ -72,6 +77,40 @@ have been applied by its end.
   down if it would exceed a quarter of the number of commits.
 - The schedule never decreases, applies at least one commit at the first frame, and ends at the
   total number of commits.
+
+**`time`** (`ScheduleTime`):
+
+- The gap after a commit is the committer time of the next one minus its own, computed in floating
+  point so that it cannot overflow; a negative gap counts as zero. A silence is a gap above zero.
+  A commit that goes back in time, or has a wrong time, costs at most one capped gap.
+- With m silences, none takes more than the share `max(minStillShare, stillMeanFactor / m)` of the
+  screen time of all the silences, with `minStillShare` = 2% (held as `minStillDiv` = 50) and
+  `stillMeanFactor` = 4: at most four times the mean share of a silence, and never a limit below
+  2%. The silences above a common level `L` are cut to it, where `L` makes the longest silence
+  take exactly the share `q/p` (4/m below 200 silences, 1/50 from 200 on, as integers). It is
+  found by cutting the `c` longest silences for `c = 0, 1, …` with
+  `L = q × (sum of the other silences) / (p − q·c)`, until the next longest is not above `L`. The
+  sum is made from the smallest silence up, so that one huge time cannot spoil the others.
+- The last commit takes the mean silence after the cap, so that it is not applied only on the last
+  frame.
+- With four silences or fewer there is no cap: the dates are followed as they are. With no silence
+  at all (one commit, all at one time, or time that never goes forward) the schedule is that of
+  `commits`.
+- The starts are scaled so that the replay takes `n` units, as in `Schedule`. The result is a pure
+  function of the committer times and the number of frames, and valid for every `int64` time.
+
+**`auto`** (`replay.AutoPace`) builds the `time` schedule on a grid of 12 frames for each second
+of the length, whatever `--fps` says, and chooses `time` when no more than 50% of the frames are
+still (a frame after the first in which no commit is applied) and the busiest frame holds no more
+than 5% of the commits. Otherwise it chooses `commits`.
+
+**`--duration auto`** (`replay.AutoSeconds`) is `5.2 × W^0.25 × N^0.12` seconds, with W the number
+of weeks, counted in UTC from the committer time in weeks of 604,800 seconds from the Unix epoch,
+that have a commit, and N the number of commits. The result is limited to 0.5 seconds for each
+commit, then to 10 to 120 seconds, then rounded to a whole second.
+
+`--pace` and `--duration` are resolved once, on the history that is left after `--since`,
+`--until` and the filters, into a number of frames and one of the two paces (`replay.Timing`).
 
 ## 4. The city (`skyline.City`)
 

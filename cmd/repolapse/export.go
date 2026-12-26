@@ -18,6 +18,7 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("repolapse export", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	since, until := dateFlags(fs, "include")
+	compileFilter := filterFlags(fs)
 	outPath := fs.String("o", "-", "write to this `file` (ending in .gz to compress), or to the standard output")
 	anonymize := fs.Bool("anonymize", false, "replace author names, file names and commit subjects by labels")
 	name := fs.String("name", "", "name of the repository in the file (default: the name of the folder, or \"anonymized\")")
@@ -39,12 +40,17 @@ func runExport(args []string, stdout, stderr io.Writer) int {
 		printf(stderr, "repolapse: --max-commits must not be negative\n")
 		return 2
 	}
+	filter, err := compileFilter()
+	if err != nil {
+		return badFilter(stderr, err)
+	}
 
-	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout})
+	src, err := source.Open(context.Background(), rest[0], source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter})
 	if err != nil {
 		return loadFailed(stderr, err)
 	}
 	defer func() { _ = src.Close() }()
+	reportFilter(stderr, src.Filtered)
 	h := src.History
 	if *maxCommits > 0 && len(h.Commits) > *maxCommits {
 		printf(stderr, "repolapse: the history has %d commits, more than --max-commits %d\n", len(h.Commits), *maxCommits)

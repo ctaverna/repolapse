@@ -136,6 +136,9 @@ type Window struct {
 	Frame int
 	Color cell.RGB
 	Kind  WindowKind
+	// Grey is set when the author is drawn in grey by a highlight: the flash
+	// of a new file is then kept low.
+	Grey bool
 }
 
 // EventKind tells whether a building went up or came down.
@@ -198,7 +201,8 @@ type City struct {
 	season   seasonState
 	featured int // index of the commit on show, or -1
 
-	colors map[string]cell.RGB // author colours
+	colors    map[string]cell.RGB // author colours
+	highlight map[string]bool     // the authors not in grey, or nil
 
 	scenery scenery // stars: fixed, read by Render
 	traffic []vehicle
@@ -316,14 +320,14 @@ func (c *City) applyUntil(idx, frame int) {
 		cm := &c.commits[c.applied]
 		c.applied++
 		c.counts[cm.Author]++
-		col := c.Color(cm.Author)
+		col, grey := c.Color(cm.Author), c.Dimmed(cm.Author)
 		c.spawnVehicle(cm, frame)
 		for _, ch := range cm.Changes {
 			b := c.buildings[c.plan.Lookup(ch.Path)]
 			key := crc32.ChecksumIEEE([]byte(ch.Path))
 			if ch.Status == 'D' {
 				c.removeFile(ch.Path)
-				b.Lit[key] = Window{frame, col, FileDeleted}
+				b.Lit[key] = Window{frame, col, FileDeleted, grey}
 			} else {
 				// Added, modified or type-changed: the file is there. A file
 				// that was not known yet counts as new, but only an
@@ -336,7 +340,7 @@ func (c *City) applyUntil(idx, frame int) {
 				if !known && ch.Status == 'A' {
 					kind = FileAdded
 				}
-				b.Lit[key] = Window{frame, col, kind}
+				b.Lit[key] = Window{frame, col, kind, grey}
 			}
 			b.Touch, b.TouchFrame = col, frame
 		}

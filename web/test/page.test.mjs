@@ -73,12 +73,17 @@ test('the page sends nothing to anyone but the file it was asked to load', () =>
   assert.match(player, /credentials: 'omit'/);
   assert.match(player, /referrerPolicy: 'no-referrer'/);
   // The messages to another window: the end, with a type and a name; and,
-  // in a frame with options=1, the choices, with a type and the lists only.
+  // in a frame with options=1, the choices, with a type, the lists, the style,
+  // the pace and the length, and nothing else. A choice of the panel sends the
+  // same message, so there are three places that send and one that builds it.
   const posts = [...player.matchAll(/postMessage\(([^;]*)\);/g)].map((m) => m[1]);
-  assert.equal(posts.length, 2);
+  assert.equal(posts.length, 3);
   assert.match(posts[0], /\{ type: 'repolapse-ended', name: state\.info\.name \}/);
-  assert.match(posts[1], /^message, '\*'$/);
-  assert.match(player, /const message = \{ type: 'repolapse-options' \};\n\s*for \(const group of Object\.keys\(choices\)\) message\[group\] = params\[group\];/);
+  assert.match(posts[1], /^optionsMessage\(\), '\*'$/);
+  assert.match(posts[2], /^optionsMessage\(\), '\*'$/);
+  const build = player.match(/function optionsMessage\(\) \{([\s\S]*?)\n\}/)[1];
+  assert.match(build, /const message = \{ type: 'repolapse-options' \};\n\s*for \(const group of Object\.keys\(choices\)\) message\[group\] = params\[group\];/);
+  assert.deepEqual([...build.matchAll(/message\.(\w+) =/g)].map((m) => m[1]), ['style', 'pace', 'duration']);
 });
 
 test('the page does not try to keep itself out of a frame', () => {
@@ -150,4 +155,23 @@ test('text and controls have enough contrast, in the dark and the light scheme',
     need('focus', 'panel', 3, 'the focus ring against the panel');
     need('line', 'panel', 1.2, 'the border against the panel'); // decoration only
   }
+});
+
+// ---- the link parameters of the filters and the highlight ------------------------------
+
+test('what a link says about filters and the highlight reaches the page only as text', () => {
+  const player = read('player.js');
+  // The messages have a place that is announced, and a way to be dismissed.
+  assert.match(html, /<div id="notice" role="status" aria-live="polite" hidden>/);
+  assert.match(html, /<button[^>]*id="notice-close"[^>]*aria-label="[^"]+"/);
+  // Each message is a paragraph whose text is set with textContent, from a list of strings.
+  const fn = player.match(/function showNotices\(list\) \{[\s\S]*?\n\}\n/)[0];
+  assert.match(fn, /createElement\('p'\)/);
+  assert.match(fn, /line\.textContent = text;/);
+  assert.ok(!/innerHTML|insertAdjacent|outerHTML/.test(fn));
+  // The patterns and the name go to the program as values, not into the page.
+  assert.match(player, /exclude: params\.exclude, only: params\.only, highlight: params\.highlight/);
+  assert.match(player, /showNotices\(\[\.\.\.params\.warnings, \.\.\.info\.notices\]\)|start\(info, \[\.\.\.params\.warnings, \.\.\.info\.notices\]\)/);
+  // They are not written back into the address: the address keeps what the visitor typed.
+  assert.ok(!/searchParams\.set\('(exclude|only|highlight)'/.test(player));
 });
