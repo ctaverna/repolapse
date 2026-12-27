@@ -26,8 +26,12 @@ type Data struct {
 	// and Size the length of an interval in seconds.
 	First int64  `json:"first"`
 	Size  uint64 `json:"size"`
-	// Seconds is the length of the show at speed 1x.
-	Seconds float64 `json:"seconds"`
+	// Seconds is the length of the show at speed 1x that the page is made with, and AutoSeconds the
+	// one that --duration auto gives.
+	Seconds     float64 `json:"seconds"`
+	AutoSeconds float64 `json:"autoSeconds"`
+	// Hidden are the names of the parts that are off when the page starts (--hud and --scenery).
+	Hidden []string `json:"hidden"`
 	// People are the names of the people, the most active first.
 	People []string `json:"people"`
 	// Counts holds the commits of each interval. Captions holds, for each
@@ -50,6 +54,8 @@ type Options struct {
 	// Highlight is the name of a person who stays in colour while the others are grey, in both
 	// views. Empty is no highlight.
 	Highlight string
+	// Hidden are the parts that are off when the page starts, by the names of PanelNames and SceneryNames.
+	Hidden []string
 }
 
 // Build makes the data of a history, with the length that was asked for.
@@ -72,15 +78,17 @@ func BuildWith(h *history.History, name string, opts Options) (*Data, error) {
 		}
 	}
 	d := &Data{
-		Name:      cleanText(name),
-		Commits:   len(h.Commits),
-		First:     tl.First,
-		Size:      tl.Size,
-		Seconds:   length.Resolve(tl.Count, len(h.Commits)),
-		People:    people.Names,
-		Counts:    make([]int, tl.Count),
-		Captions:  captionsOf(h, tl, people),
-		Highlight: highlight,
+		Name:        cleanText(name),
+		Commits:     len(h.Commits),
+		First:       tl.First,
+		Size:        tl.Size,
+		Seconds:     length.Resolve(tl.Count, len(h.Commits)),
+		AutoSeconds: Length{Auto: true}.Resolve(tl.Count, len(h.Commits)),
+		Hidden:      append([]string{}, opts.Hidden...),
+		People:      people.Names,
+		Counts:      make([]int, tl.Count),
+		Captions:    captionsOf(h, tl, people),
+		Highlight:   highlight,
 	}
 	for _, b := range tl.Of {
 		d.Counts[b]++
@@ -90,7 +98,7 @@ func BuildWith(h *history.History, name string, opts Options) (*Data, error) {
 	d.Sediments, groupOf = buildSediments(h, tl, people)
 	words, stats, vocab := wordsOf(h, tl, people)
 	d.Authors.Keywords = authorsKeywords(words, stats, vocab, &d.Authors, tl.Count)
-	d.Sediments.Keywords = sedimentsKeywords(h, words, stats, vocab, &d.Authors, &d.Sediments, groupOf, d.Seconds)
+	d.Sediments.Candidates = sedimentsCandidates(h, words, stats, vocab, &d.Authors, groupOf)
 	return d, nil
 }
 

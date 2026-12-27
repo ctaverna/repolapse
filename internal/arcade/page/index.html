@@ -10,10 +10,32 @@
 <body>
 {{.Licence}}
 <div id="app" data-view="{{.View}}">
+<div id="holder">
 <div id="stage">
 <canvas id="picture" role="img" aria-label="The history of the repository as a mine"></canvas>
+<canvas id="plain" role="img" aria-label="The history of the repository as a mine" hidden></canvas>
 <canvas id="text"></canvas>
 <div id="tip" role="status" hidden></div>
+<div id="panel" role="group" aria-label="Settings" hidden>
+<fieldset><legend>View</legend><div class="segments"><label><input type="radio" name="view" value="authors"><span>Authors</span></label><label><input type="radio" name="view" value="sediments"><span>Sediments</span></label></div></fieldset>
+<div class="row"><label for="length">Length</label><select id="length"></select></div>
+<div class="row"><label for="highlight">Highlight</label><select id="highlight"></select></div>
+<fieldset><legend>Speed</legend><div class="segments"><label><input type="radio" name="speed" value="0.5"><span>0.5×</span></label><label><input type="radio" name="speed" value="1"><span>1×</span></label><label><input type="radio" name="speed" value="2"><span>2×</span></label><label><input type="radio" name="speed" value="4"><span>4×</span></label></div></fieldset>
+<fieldset><legend>Panels</legend><div class="boxes">
+<label><input type="checkbox" data-part="header"><span>Header</span></label>
+<label><input type="checkbox" data-part="names"><span>Names</span></label>
+<label><input type="checkbox" data-part="words"><span>Words</span></label>
+<label><input type="checkbox" data-part="legend"><span>Legend</span></label>
+<label><input type="checkbox" data-part="ticker"><span>Ticker</span></label>
+<label data-only="authors"><input type="checkbox" data-part="map"><span>Map</span></label>
+</div></fieldset>
+<fieldset><legend>Scenery</legend><div class="boxes">
+<label><input type="checkbox" data-part="lights" aria-describedby="lights-note"><span>Lights</span></label>
+<label><input type="checkbox" data-part="particles"><span>Particles</span></label>
+</div><p id="lights-note" hidden></p></fieldset>
+<button type="button" id="reset">Back to the defaults</button>
+</div>
+</div>
 </div>
 <div class="bar">
 <div id="views" role="group" aria-label="View"><button type="button" data-view="authors">Authors</button><button type="button" data-view="sediments">Sediments</button></div>
@@ -22,6 +44,7 @@
 <button type="button" id="speed" aria-label="Change the speed">Speed 1×</button>
 <button type="button" id="section">See the whole section</button>
 <button type="button" id="fullscreen">Full screen</button>
+<button type="button" id="gear" aria-label="Settings" aria-expanded="false" aria-controls="panel">⚙</button>
 </div>
 <p id="how"></p>
 <p id="extra"></p>

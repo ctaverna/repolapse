@@ -1,7 +1,9 @@
 package arcade
 
 import (
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -215,8 +217,8 @@ func TestAHistoryWithNoSubjectsHasNoKeywordsAndNoError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Authors.Keywords == nil || len(d.Authors.Keywords) != 0 || d.Sediments.Keywords == nil || len(d.Sediments.Keywords) != 0 {
-		t.Errorf("keywords %v and %v", d.Authors.Keywords, d.Sediments.Keywords)
+	if d.Authors.Keywords == nil || len(d.Authors.Keywords) != 0 || d.Sediments.Candidates == nil || len(d.Sediments.Candidates) != 0 {
+		t.Errorf("keywords %v and %v", d.Authors.Keywords, d.Sediments.Candidates)
 	}
 }
 
@@ -231,18 +233,15 @@ func TestSedimentKeywordsAreFiredToTheGroupOfTheChanges(t *testing.T) {
 		commits = append(commits, atInterval("Bo", 100+k, added(fmt.Sprintf("net/f%d.go", k), fmt.Sprintf("docs/f%d.md", k))...))
 	}
 	d := build(t, commits...)
-	if len(d.Sediments.Keywords) == 0 {
-		t.Fatal("no keywords")
+	if len(d.Sediments.Candidates) == 0 {
+		t.Fatal("no candidates")
 	}
-	k := d.Sediments.Keywords[0]
+	k := d.Sediments.Candidates[0]
 	if !strings.Contains(k.Text, "handshake") && !strings.Contains(k.Text, "rework") || d.People[k.Person] != "Ada" {
 		t.Errorf("keyword %+v", k)
 	}
 	if g := d.Sediments.Groups[k.Where]; g != "net" {
 		t.Errorf("fired to the group %q, most of the files are in net", g)
-	}
-	if limit := sedimentsPerSecond * d.Seconds; float64(len(d.Sediments.Keywords)) > limit {
-		t.Errorf("%d keywords for %v seconds", len(d.Sediments.Keywords), d.Seconds)
 	}
 }
 
@@ -349,4 +348,34 @@ func TestTermsOfSubjectsWithGeneralWords(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The candidates for the sediments of three invented histories, which Node chooses from (chooseKeywords in
+// sediments.js) and compares with the words that Go chose before the choice moved to the page.
+func TestCandidatesOfTheKeywordHistories(t *testing.T) {
+	type entry struct {
+		Name       string          `json:"name"`
+		AutoLength float64         `json:"autoSeconds"`
+		Weights    []int           `json:"weights"`
+		Candidates [][]interface{} `json:"candidates"`
+	}
+	var out struct {
+		Histories []entry `json:"histories"`
+	}
+	for _, kh := range keywordHistories() {
+		d, err := Build(kh.History, kh.Name, autoLength)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := [][]interface{}{}
+		for _, k := range d.Sediments.Candidates {
+			rows = append(rows, []interface{}{k.Interval, k.Where, k.Person, k.Text})
+		}
+		out.Histories = append(out.Histories, entry{kh.Name, d.AutoSeconds, d.Sediments.Weights, rows})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, filepath.Join("page", "test", "testdata", "candidates.json"), string(b)+"\n")
 }

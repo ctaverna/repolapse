@@ -1,8 +1,9 @@
 package arcade
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
+	"io/fs"
 	"math"
 	"regexp"
 	"sort"
@@ -34,12 +35,12 @@ func marshalArray(values ...any) ([]byte, error) { return json.Marshal(values) }
 
 // The lists of words that are not keywords: one for English and one for
 // Italian, each with the general words and those of commit messages.
-var (
-	//go:embed stopwords_en.txt
-	stopwordsEnglish string
-	//go:embed stopwords_it.txt
-	stopwordsItalian string
-)
+//
+//go:embed stopwords_en.txt stopwords_it.txt
+var embeddedWords embed.FS
+
+// wordFiles is where the lists are read from. A test puts other files in its place.
+var wordFiles fs.FS = embeddedWords
 
 // The rules of the keywords (R4.5, R5.8, R6).
 const (
@@ -81,14 +82,6 @@ const (
 	windowSize = 40
 	minGap     = 4
 
-	// sedimentsPerSecond is the keywords fired in a second of the sediments view.
-	sedimentsPerSecond = 1.7
-	// The keywords of the sediments view are spaced in the time of the show: at most three in
-	// 0.8 seconds, none for the same shaft within 1.3 seconds, the same text within 5.
-	slotNear       = 0.8
-	slotMax        = 3
-	shaftSeconds   = 1.3
-	repeatedSecond = 5.0
 	// scoreUnit is what scores are quantized to for comparing them, so that a difference of the last bit
 	// on another machine cannot change the order.
 	scoreUnit = 1e6
@@ -128,7 +121,11 @@ type spellings struct {
 
 func newVocabulary(authors []string) *vocabulary {
 	v := &vocabulary{stop: map[string]bool{}, pairs: map[string]bool{}, names: map[string]bool{}, forms: map[string]*spellings{}}
-	for _, list := range []string{stopwordsEnglish, stopwordsItalian} {
+	for _, name := range []string{"stopwords_en.txt", "stopwords_it.txt"} {
+		list, err := readText(wordFiles, name)
+		if err != nil {
+			panic(err) // the files are in the program
+		}
 		group := v.stop // the lists start with the words that are never used
 		for _, line := range strings.Split(list, "\n") {
 			line = strings.TrimSpace(line)
@@ -567,11 +564,12 @@ func placeBefore(a, b Keyword) bool {
 	return a.Text < b.Text
 }
 
-// sedimentsKeywords chooses the words fired with the changes: for each stretch of work of a person,
-// the two best words, with the group of folders where the changes of that person went, in all
-// about 1.7 for each second of the show, and not too many together.
-func sedimentsKeywords(h *history.History, words []commitWords, stats wordStats, v *vocabulary, a *Authors, s *Sediments,
-	groupOf map[string]int, seconds float64) []Keyword {
+// sedimentsCandidates finds the words that can be fired with the changes: for each stretch of work of a
+// person, the two best words, with the group of folders where the changes of that person went, in the order
+// in which they are taken: the best score first. The page chooses among them, with the length that is on
+// show, about 1.7 for each second and not too many together (chooseKeywords in sediments.js).
+func sedimentsCandidates(h *history.History, words []commitWords, stats wordStats, v *vocabulary, a *Authors,
+	groupOf map[string]int) []Keyword {
 	laneOf := lanesOfPeople(a)
 	runs := map[int]run{}
 	byPerson := map[int][]int{} // person -> commits, to look for the changes of a word
@@ -594,7 +592,7 @@ func sedimentsKeywords(h *history.History, words []commitWords, stats wordStats,
 		group    int
 		text     string
 	}
-	var candidates []candidate
+	var found []candidate
 	for _, p := range people {
 		var recent []string
 		list := runs[p]
@@ -623,15 +621,15 @@ func sedimentsKeywords(h *history.History, words []commitWords, stats wordStats,
 			for _, w := range best[:min(2, len(best))] {
 				first, group, ok := whereChanged(h, words, byPerson[p], w, list[i].interval, list[j-1].interval, groupOf)
 				if ok {
-					candidates = append(candidates, candidate{quantized(math.Round(score(w)*100) / 100), first, p, group, v.written(w)})
+					found = append(found, candidate{quantized(math.Round(score(w)*100) / 100), first, p, group, v.written(w)})
 					recent = append(recent, w)
 				}
 			}
 			i = j
 		}
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		x, y := candidates[i], candidates[j]
+	sort.Slice(found, func(i, j int) bool {
+		x, y := found[i], found[j]
 		switch {
 		case x.score != y.score:
 			return x.score > y.score
@@ -644,42 +642,11 @@ func sedimentsKeywords(h *history.History, words []commitWords, stats wordStats,
 		}
 		return x.text < y.text
 	})
-
-	// The time at which each interval is shown, in seconds of the show.
-	at := make([]float64, len(s.Weights))
-	total := 0
-	for _, w := range s.Weights {
-		total += w
+	candidates := make([]Keyword, len(found))
+	for i, c := range found {
+		candidates[i] = Keyword{c.interval, c.group, c.person, c.text, float64(c.score) / scoreUnit}
 	}
-	elapsed := 0
-	for b, w := range s.Weights {
-		at[b] = float64(float64(elapsed) * seconds / float64(total))
-		elapsed += w
-	}
-	kept := []Keyword{}
-	var keptAt []float64
-	budget := float64(sedimentsPerSecond * seconds)
-	for _, c := range candidates {
-		if float64(len(kept)) >= budget {
-			break
-		}
-		t := at[c.interval]
-		near, sameGroup, sameText := 0, false, false
-		for i, k := range kept {
-			d := math.Abs(keptAt[i] - t)
-			if d < slotNear {
-				near++
-			}
-			sameGroup = sameGroup || k.Where == c.group && d < shaftSeconds
-			sameText = sameText || k.Text == c.text && d < repeatedSecond
-		}
-		if near < slotMax && !sameGroup && !sameText {
-			kept = append(kept, Keyword{c.interval, c.group, c.person, c.text, float64(c.score) / scoreUnit})
-			keptAt = append(keptAt, t)
-		}
-	}
-	sort.Slice(kept, func(i, j int) bool { return placeBefore(kept[i], kept[j]) })
-	return kept
+	return candidates
 }
 
 // whereChanged finds, among the commits of a person between two intervals that have a word,

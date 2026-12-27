@@ -41,10 +41,67 @@ const SHOT_ARC = 0;
 const SHOT_FLAT = 1;
 const SHOT_DOWN = 2;
 
+// ---- the keywords -------------------------------------------------------------------------
+
+// The keywords of the sediments view are chosen in the page, among the candidates that the program wrote, by the
+// length on show: about 1.7 for each second, and spaced in the time of the show. The program wrote the
+// candidates in the order in which they are taken, best first.
+const KEYWORDS_PER_SECOND = 1.7;
+const KEYWORD_NEAR = 0.8; // at most three within this many seconds
+const KEYWORD_MAX_NEAR = 3;
+const KEYWORD_SHAFT_SECONDS = 1.3; // none for the same shaft within this
+const KEYWORD_REPEAT_SECONDS = 5; // and the same text within this
+
+// Compares two texts as the program does, by code points (the order of their bytes in UTF-8).
+function compareTexts(a, b) {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
+// The keywords to fire for a length: [interval, group, person, text] in order of time. The weights are those of the
+// intervals, as in the data, and seconds the length at speed 1x. The rules are those that the program had when it
+// chose them: a budget, at most three within 0.8 seconds, none for the same shaft within 1.3 seconds and
+// none with the same text within 5.
+function chooseKeywords(candidates, weights, seconds) {
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const at = [];
+  let elapsed = 0;
+  for (const w of weights) {
+    at.push((elapsed * seconds) / total);
+    elapsed += w;
+  }
+  const budget = KEYWORDS_PER_SECOND * seconds;
+  const kept = [];
+  const keptAt = [];
+  for (const c of candidates) {
+    if (kept.length >= budget) break;
+    const t = at[c[0]];
+    let near = 0;
+    let sameGroup = false;
+    let sameText = false;
+    for (let i = 0; i < kept.length; i++) {
+      const d = Math.abs(keptAt[i] - t);
+      if (d < KEYWORD_NEAR) near++;
+      sameGroup = sameGroup || (kept[i][1] === c[1] && d < KEYWORD_SHAFT_SECONDS);
+      sameText = sameText || (kept[i][3] === c[3] && d < KEYWORD_REPEAT_SECONDS);
+    }
+    if (near < KEYWORD_MAX_NEAR && !sameGroup && !sameText) {
+      kept.push(c);
+      keptAt.push(t);
+    }
+  }
+  return kept.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || compareTexts(a[3], b[3]));
+}
+
 // ---- the simulation -----------------------------------------------------------------
 
 class SedimentSim {
-  constructor(data) {
+  constructor(data, keywords = []) {
     this.data = data;
     this.people = data.people;
     const s = data.sediments;
@@ -69,11 +126,7 @@ class SedimentSim {
       [14, 'over ' + ageText(5000 * this.ageScale)],
     ];
 
-    this.keywordsAt = new Map();
-    for (const k of s.keywords) {
-      if (!this.keywordsAt.has(k[0])) this.keywordsAt.set(k[0], []);
-      this.keywordsAt.get(k[0]).push(k);
-    }
+    this.setKeywords(keywords);
 
     // For each file: the interval of its last change and its author, where it is drawn, its place in
     // a stack, its flight, and the change that is waiting for a cannon.
@@ -98,6 +151,16 @@ class SedimentSim {
     return this.steps * STEP_SECONDS;
   }
 
+  // The words to fire, by interval: [interval, group, person, text], as chooseKeywords gives them. What is fired
+  // already is not changed; the next intervals use these.
+  setKeywords(keywords) {
+    this.keywordsAt = new Map();
+    for (const k of keywords) {
+      if (!this.keywordsAt.has(k[0])) this.keywordsAt.set(k[0], []);
+      this.keywordsAt.get(k[0]).push(k);
+    }
+  }
+
   // The state before the first interval. The random numbers start again (R8.2).
   reset() {
     this.random = createRandom(2);
@@ -115,7 +178,6 @@ class SedimentSim {
     this.blockSize = 16;
     this.drawnBlockSize = 16;
     this.moving = 0;
-    this.note = null;
     this.walkers = new Map();
     this.words = [];
     this.wordQueue = [];
@@ -608,11 +670,6 @@ class SedimentSim {
         this.flightRate[i] = this.fall[i] + 0.42;
       }
     }
-    // A file that was still for long and comes back is told in a note.
-    if (wasThere && days > Math.min(1000, this.intervals * this.days * 0.3) &&
-        (!this.note || this.clock - this.note.time > 1.6 || days > this.note.days * 1.3)) {
-      this.note = { file: i, days, interval, time: this.clock };
-    }
   }
 
   // A change is no longer waiting.
@@ -832,15 +889,42 @@ class SedimentsView {
   constructor(data) {
     this.kind = 'sediments';
     this.data = data;
-    this.sim = new SedimentSim(data);
+    this.seconds = data.seconds;
+    this.keywords = chooseKeywords(data.sediments.candidates, data.sediments.weights, this.seconds);
+    this.sim = new SedimentSim(data, this.keywords);
     this.intervals = this.sim.intervals;
-    // The seconds that each interval lasts at speed 1x, from the weights of the data.
-    const weights = data.sediments.weights;
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    this.durations = weights.map((w) => (w / total) * data.seconds);
-    this.lagBudget = LAG_BUDGET * data.seconds; // the seconds of history that may be lost to the slowing down
     this.sprites = new Map();
+    this.timeIntervals();
     this.reset();
+  }
+
+  // The seconds that each interval lasts at speed 1x, from the weights of the data and the length.
+  timeIntervals() {
+    const weights = this.data.sediments.weights;
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    this.durations = weights.map((w) => (w / total) * this.seconds);
+    this.lagBudget = LAG_BUDGET * this.seconds; // the seconds of history that may be lost to the slowing down
+  }
+
+  // The highlighted person, or -1.
+  get highlight() {
+    return this.sim.highlight;
+  }
+
+  // Takes the length and the highlight of the settings, and goes on from the same place, playing or paused. A
+  // new length gives new times and new words for the intervals to come; a new highlight puts the blocks and the
+  // people in their places again, as a jump does.
+  configure({ seconds, highlight }) {
+    if (seconds !== this.seconds) {
+      this.seconds = seconds;
+      this.keywords = chooseKeywords(this.data.sediments.candidates, this.data.sediments.weights, seconds);
+      this.sim.setKeywords(this.keywords);
+      this.timeIntervals();
+    }
+    if (highlight !== this.sim.highlight) {
+      this.sim.highlight = highlight;
+      if (this.sim.interval >= 0) this.sim.jump(this.position);
+    }
   }
 
   reset() {
@@ -1073,8 +1157,9 @@ class SedimentsView {
     fillRect(A, '#e0a860', x + w, WALKWAY - 1, 4, 8);
   }
 
-  // Draws the show in the three layers, and gives the lights.
-  draw(surface) {
+  // Draws the show in the three layers, and gives the lights. show says whether a part is drawn: here only the
+  // particles (chips and sparks, dust). The state of the show does not depend on it.
+  draw(surface, show = () => true) {
     const { albedo: A, emissive: E, occlusion: O } = surface;
     const sim = this.sim;
     const lights = [];
@@ -1106,14 +1191,16 @@ class SedimentsView {
     this.drawStackLights(O, lights);
     for (const w of sim.walkers.values()) this.drawWalker(A, E, lights, w);
     for (const i of flying) this.drawFlying(A, E, lights, i, z);
-    for (const p of sim.particles) {
-      fillRect(A, css(p.color), p.x, p.y, 2, 2);
-      fillRect(E, css(p.color, Math.min(1, p.life * 2)), p.x, p.y, 2, 2);
-    }
-    for (let i = 0; i < 40; i++) {
-      const x = (hash2(i, 90) * VIEW_WIDTH + Math.sin(this.clock * 0.4 + i) * 14) % VIEW_WIDTH;
-      const y = (((hash2(i, 91) * VIEW_HEIGHT - this.clock * (7 + hash2(i, 92) * 12)) % VIEW_HEIGHT) + VIEW_HEIGHT) % VIEW_HEIGHT;
-      fillRect(E, css([255, 170, 90], 0.12 + 0.12 * Math.sin(this.clock * 1.3 + i)), x, y, 1, 1);
+    if (show('particles')) {
+      for (const p of sim.particles) {
+        fillRect(A, css(p.color), p.x, p.y, 2, 2);
+        fillRect(E, css(p.color, Math.min(1, p.life * 2)), p.x, p.y, 2, 2);
+      }
+      for (let i = 0; i < 40; i++) {
+        const x = (hash2(i, 90) * VIEW_WIDTH + Math.sin(this.clock * 0.4 + i) * 14) % VIEW_WIDTH;
+        const y = (((hash2(i, 91) * VIEW_HEIGHT - this.clock * (7 + hash2(i, 92) * 12)) % VIEW_HEIGHT) + VIEW_HEIGHT) % VIEW_HEIGHT;
+        fillRect(E, css([255, 170, 90], 0.12 + 0.12 * Math.sin(this.clock * 1.3 + i)), x, y, 1, 1);
+      }
     }
     lights.sort((a, b) => b.intensity * b.radius - a.intensity * a.radius);
     return { lights, camera: 99999, ambient: 0.36 };

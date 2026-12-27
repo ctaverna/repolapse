@@ -52,8 +52,9 @@ type Sediments struct {
 	// Weights give how long each interval lasts in the view, as whole numbers
 	// that are relative to each other.
 	Weights []int `json:"weights"`
-	// Keywords are the words fired with the changes.
-	Keywords []Keyword `json:"keywords"`
+	// Candidates are the words that can be fired with the changes, the best first. The page chooses
+	// among them, by the length that is on show.
+	Candidates []Keyword `json:"candidates"`
 }
 
 // buildSediments makes the data of the sediments view.

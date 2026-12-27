@@ -229,13 +229,10 @@ func checkAuthors(t *testing.T, d *Data, commits int) {
 func checkKeywords(t *testing.T, d *Data) {
 	t.Helper()
 	n := len(d.Counts)
-	for view, keywords := range map[string][]Keyword{"authors": d.Authors.Keywords, "sediments": d.Sediments.Keywords} {
+	for view, keywords := range map[string][]Keyword{"authors": d.Authors.Keywords, "sediments": d.Sediments.Candidates} {
 		shafts := len(d.Authors.Lanes)
 		if view == "sediments" {
 			shafts = len(d.Sediments.Groups)
-			if limit := sedimentsPerSecond * d.Seconds; float64(len(keywords)) > limit {
-				t.Errorf("%s: %d keywords for %v seconds", view, len(keywords), d.Seconds)
-			}
 		}
 		for _, k := range keywords {
 			if k.Interval < 0 || k.Interval >= n || k.Where < 0 || k.Where >= shafts || k.Person < 0 || k.Person >= len(d.People) || k.Text == "" {
@@ -319,8 +316,11 @@ func checkSediments(t *testing.T, h *history.History, d *Data) {
 func golden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", name)
+	if strings.Contains(name, string(filepath.Separator)) {
+		path = name // a file of another folder
+	}
 	if *update {
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
@@ -415,4 +415,54 @@ func (k *Keyword) UnmarshalJSON(b []byte) error {
 		}
 	}
 	return nil
+}
+
+// keywordHistory is a made-up history with words of its own: each person works on a few topics, whose words
+// come in their subjects among general ones, in folders that go with the topics. The names are invented.
+func keywordHistory(seed int64, commits, people, folders int) *history.History {
+	r := rand.New(rand.NewSource(seed))
+	onsets := []string{"bra", "clo", "dre", "fli", "gro", "hel", "jun", "kor", "lum", "mer", "nov", "pla", "qua", "rin", "sol", "tur", "vex", "wil", "yor", "zan"}
+	endings := []string{"dar", "fen", "gul", "hox", "ist", "jek", "lop", "mir", "nul", "orb"}
+	word := func() string { return onsets[r.Intn(len(onsets))] + endings[r.Intn(len(endings))] }
+	topics := make([][]string, people)
+	for p := range topics {
+		for k := 0; k < 3; k++ {
+			topics[p] = append(topics[p], word())
+		}
+	}
+	shared := []string{word(), word(), word(), word()}
+	h := &history.History{Repo: "invented"}
+	now := int64(1_500_000_000)
+	for i := 0; i < commits; i++ {
+		// A few people do most of the work.
+		p := int(float64(people) * r.Float64() * r.Float64())
+		now += int64(3600 + r.Intn(3*86400))
+		topic := topics[p][r.Intn(len(topics[p]))]
+		subject := topic + " " + word()
+		if r.Intn(3) == 0 {
+			subject += " and " + shared[r.Intn(len(shared))]
+		}
+		folder := (p + len(topic)) % folders
+		c := history.Commit{Author: fmt.Sprintf("Person %02d", p), CTime: now, Subject: subject}
+		for k := r.Intn(4); k >= 0; k-- {
+			c.Changes = append(c.Changes, history.Change{Status: 'M', Path: fmt.Sprintf("dir%02d/%s%d.go", folder, topic, r.Intn(6))})
+		}
+		h.Commits = append(h.Commits, c)
+	}
+	return h
+}
+
+// keywordHistories are the three histories of the tests of the keywords of the sediments: small, medium and large.
+func keywordHistories() []struct {
+	Name    string
+	History *history.History
+} {
+	return []struct {
+		Name    string
+		History *history.History
+	}{
+		{"small", keywordHistory(11, 160, 6, 4)},
+		{"medium", keywordHistory(22, 700, 14, 7)},
+		{"large", keywordHistory(33, 2200, 30, 12)},
+	}
 }

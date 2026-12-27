@@ -10,19 +10,33 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"strings"
 )
 
 // The page is one file that works from disk, with no network: its scripts,
 // style, font and data are inside it, and a content security policy forbids it any request.
 //
-//go:embed page/index.html page/style.css page/base.js page/authors.js page/sediments.js page/light.js page/main.js
+//go:embed page/index.html page/style.css page/base.js page/settings.js page/authors.js page/sediments.js page/light.js page/main.js
 //go:embed page/jersey15-latin.woff2 page/jersey15-latin-ext.woff2 page/OFL.txt
-var assets embed.FS
+var embeddedAssets embed.FS
+
+// assets is where the files of the page are read from. A test puts other files in its place.
+var assets fs.FS = embeddedAssets
+
+// readText reads a text file of the page with every line end made a line feed (see lineFeeds): a checkout
+// on Windows may have written the files with carriage returns, and the page must be the same.
+func readText(fsys fs.FS, name string) (string, error) {
+	b, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return "", err
+	}
+	return lineFeeds(string(b)), nil
+}
 
 // scripts are the files of the one script of the page, in the order they run: each can use
 // what the ones before it define.
-var scripts = []string{"base.js", "authors.js", "sediments.js", "light.js", "main.js"}
+var scripts = []string{"base.js", "settings.js", "authors.js", "sediments.js", "light.js", "main.js"}
 
 // The views that the page can show first.
 const (
@@ -65,16 +79,15 @@ func WritePage(w io.Writer, d *Data, view string) error {
 	if err != nil {
 		return err
 	}
-	licence, err := assets.ReadFile("page/OFL.txt")
+	licence, err := readText(assets, "page/OFL.txt")
 	if err != nil {
 		return err
 	}
-	licence = []byte(lineFeeds(string(licence)))
-	text, err := assets.ReadFile("page/index.html")
+	text, err := readText(assets, "page/index.html")
 	if err != nil {
 		return err
 	}
-	tmpl, err := template.New("index.html").Parse(lineFeeds(string(text)))
+	tmpl, err := template.New("index.html").Parse(text)
 	if err != nil {
 		return err
 	}
@@ -84,7 +97,7 @@ func WritePage(w io.Writer, d *Data, view string) error {
 		Style:   template.CSS(style),
 		Script:  template.JS(script),
 		Data:    template.HTML(encoded),
-		Licence: template.HTML(licenceComment(string(licence))),
+		Licence: template.HTML(licenceComment(licence)),
 		View:    view,
 	}
 	var page bytes.Buffer
@@ -118,14 +131,14 @@ func encodeData(d *Data) (string, error) {
 
 // styleOf is the style of the page with the font in it, as data addresses.
 func styleOf() (string, error) {
-	css, err := assets.ReadFile("page/style.css")
+	css, err := readText(assets, "page/style.css")
 	if err != nil {
 		return "", err
 	}
 	var out strings.Builder
-	out.WriteString(lineFeeds(string(css)))
+	out.WriteString(css)
 	for _, f := range fontFaces {
-		font, err := assets.ReadFile("page/" + f.file)
+		font, err := fs.ReadFile(assets, "page/"+f.file)
 		if err != nil {
 			return "", err
 		}
@@ -139,14 +152,14 @@ func styleOf() (string, error) {
 func scriptOf() (string, error) {
 	var out strings.Builder
 	for _, name := range scripts {
-		src, err := assets.ReadFile("page/" + name)
+		src, err := readText(assets, "page/"+name)
 		if err != nil {
 			return "", err
 		}
-		if bytes.Contains(bytes.ToLower(src), []byte("</script")) {
+		if strings.Contains(strings.ToLower(src), "</script") {
 			return "", fmt.Errorf("arcade: %s holds a closing script tag", name)
 		}
-		out.WriteString(lineFeeds(string(src)))
+		out.WriteString(src)
 		out.WriteByte('\n')
 	}
 	return out.String(), nil

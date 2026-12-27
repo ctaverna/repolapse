@@ -336,10 +336,10 @@ await check('reduced motion starts paused', async () => {
 });
 
 // Moves the pointer over a grid of points of the stage, and gives the first information box that shows.
-async function findTip(tab, wanted) {
+async function findTip(tab, wanted, coarse = false) {
   const stage = await tab.eval(`(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
-  for (let fy = 0.1; fy < 0.9; fy += 0.07) {
-    for (let fx = 0.05; fx < 0.95; fx += 0.04) {
+  for (let fy = 0.1; fy < 0.9; fy += coarse ? 0.16 : 0.07) {
+    for (let fx = 0.05; fx < 0.95; fx += coarse ? 0.1 : 0.04) {
       await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: stage.x + fx * stage.w, y: stage.y + fy * stage.h });
       const tip = await tab.eval(`(() => {
         const t = document.getElementById('tip');
@@ -420,6 +420,165 @@ await check('a narrow window of 400 pixels, and full screen', async () => {
     } else {
       console.log('note: full screen could not be entered in this browser');
     }
+  } finally {
+    await tab.close();
+  }
+});
+
+// ---- the panel and the size of the picture --------------------------------------------
+
+// Waits for two frames, so that the layout and the drawing have followed what was just done.
+const frames = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`;
+
+await check('the panel: every setting in both views, then the page again from its address', async () => {
+  const tab = await open(normalPage, { reducedMotion: true });
+  try {
+    const key = async (key, code, text) => {
+      await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text, windowsVirtualKeyCode: { ' ': 32, Escape: 27 }[key] || 0 });
+      await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code });
+    };
+    const click = (selector) => tab.eval(`document.querySelector(${JSON.stringify(selector)}).click(); 1`);
+    const pick = (id, value) => tab.eval(`(() => { const s = document.getElementById(${JSON.stringify(id)}); s.value = ${JSON.stringify(String(value))}; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    const settings = () => tab.eval('arcade.settings()');
+    const defaults = await settings();
+    assert(defaults.view === 'authors' && defaults.speed === 1 && defaults.highlight === -1 && defaults.hidden.length === 0, `defaults: ${JSON.stringify(defaults)}`);
+
+    const entries = await tab.eval('history.length');
+
+    // The panel opens with the gear and the keys of the page leave a list of it alone.
+    await click('#gear');
+    assert(await tab.eval(`!document.getElementById('panel').hidden && document.getElementById('gear').getAttribute('aria-expanded') === 'true'`), 'the gear did not open the panel');
+    await tab.eval(`document.getElementById('length').focus(); 1`);
+    const place = () => tab.eval('(() => { const s = arcade.state(); return JSON.stringify([s.playing, s.position]); })()');
+    const before = await place();
+    await key(' ', 'Space', ' ');
+    await key('Home', 'Home');
+    assert((await place()) === before, 'a key typed in the panel moved the show');
+    await key('Escape', 'Escape');
+    assert(await tab.eval(`document.getElementById('panel').hidden && document.activeElement.id === 'gear'`), 'Escape did not close the panel and give the focus back');
+    await click('#gear');
+
+    // Every setting, in the authors view and then in the sediments.
+    const parts = ['header', 'names', 'words', 'legend', 'ticker', 'map', 'lights', 'particles'];
+    const authorsChoice = await tab.eval(`document.getElementById('highlight').options[1].value`);
+    await pick('length', 30);
+    await click('input[name=speed][value="4"]');
+    await pick('highlight', authorsChoice);
+    for (const part of parts) await click(`input[data-part="${part}"]`);
+    let now = await settings();
+    assert(now.view === 'authors' && now.seconds === 30 && now.speed === 4 && String(now.highlight) === authorsChoice && now.hidden.length === parts.length, `authors: ${JSON.stringify(now)}`);
+    assert(await tab.eval(`document.getElementById('plain').hidden === false && document.getElementById('picture').hidden`), 'the lights are off but the picture is the one with lights');
+    await tab.eval(`arcade.draw(); 1`);
+    await click('input[name=view][value="sediments"]');
+    assert((await settings()).view === 'sediments', 'the panel did not change the view');
+    assert(await tab.eval(`document.querySelector('[data-part="map"]').closest('label').hidden`), 'the map is offered in the sediments');
+    await click('input[data-part="particles"]');
+    await click('input[data-part="lights"]');
+    await click('input[data-part="header"]');
+    await click('input[name=speed][value="2"]');
+    await pick('length', 120);
+    await tab.eval(`arcade.draw(); 1`);
+    // The buttons of the bar agree with the panel.
+    await tab.waitFor(`document.getElementById('speed').textContent.includes('2') && document.querySelector('#views button[data-view=sediments]').getAttribute('aria-pressed') === 'true'`, 'the bar to agree with the panel');
+    now = await settings();
+    assert(now.view === 'sediments' && now.seconds === 120 && now.speed === 2 && now.hidden.join() === 'names,words,legend,ticker,map', `sediments: ${JSON.stringify(now)}`);
+    const address = await tab.eval('location.hash');
+    assert(address.startsWith('#') && address.includes('style=sediments') && !/(^#|&)t=/.test(address), `address: ${address}`);
+    assert((await tab.eval('history.length')) === entries, 'a choice added an entry to the history');
+
+    // The same page from the address it left.
+    await tab.eval(`window.__old = true; 1`);
+    await tab.send('Page.reload');
+    await tab.waitFor('window.arcade !== undefined && !window.__old', 'the page to start again');
+    assert(JSON.stringify(await settings()) === JSON.stringify(now), `after the reload: ${JSON.stringify(await settings())}`);
+    await click('#gear');
+    const shown = await tab.eval(`({
+      view: document.querySelector('input[name=view]:checked').value, speed: document.querySelector('input[name=speed]:checked').value,
+      length: document.getElementById('length').value, off: [...document.querySelectorAll('input[data-part]')].filter((i) => !i.checked).map((i) => i.dataset.part).join(),
+    })`);
+    assert(shown.view === 'sediments' && shown.speed === '2' && shown.length === '120' && shown.off === 'names,words,legend,ticker,map', `the panel after the reload: ${JSON.stringify(shown)}`);
+
+    // The button of the defaults keeps the view on show, and the address keeps the style.
+    await click('#reset');
+    now = await settings();
+    assert(now.view === 'sediments' && now.seconds === defaults.seconds && now.speed === 1 && now.highlight === -1 && now.hidden.length === 0, `after the reset: ${JSON.stringify(now)}`);
+    assert((await tab.eval('location.hash')) === '#style=sediments', `the address after the reset: ${await tab.eval('location.hash')}`);
+    assert(tab.problems.length === 0, `errors: ${tab.problems.join(' | ')}`);
+    const others = tab.requests.filter((u) => !u.startsWith('file:'));
+    assert(others.length === 0, `requests: ${others.join(' ')}`);
+  } finally {
+    await tab.close();
+  }
+});
+
+await check('the picture, the bar and the text fit the window, in both views, with the panel open and closed', async () => {
+  const tab = await open(normalPage, { width: 1440, height: 780, reducedMotion: true });
+  try {
+    const measure = () => tab.eval(`(() => {
+      const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height }; };
+      const d = document.documentElement;
+      const text = document.getElementById('extra').textContent ? '#extra' : '#how';
+      return { stage: box('#stage'), bar: box('.bar'), text: box(text), panel: document.getElementById('panel').hidden ? null : box('#panel'),
+        scrollH: d.scrollHeight, scrollW: d.scrollWidth, innerH: innerHeight, innerW: innerWidth };
+    })()`);
+    const widths = {};
+    for (const [w, h] of [[1440, 780], [1280, 650], [1024, 600]]) {
+      await tab.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      for (const view of ['authors', 'sediments']) {
+        await tab.eval(`arcade.show(${JSON.stringify(view)}); ${frames}`);
+        for (const open of [false, true]) {
+          if ((await tab.eval(`!document.getElementById('panel').hidden`)) !== open) await tab.eval(`document.getElementById('gear').click(); ${frames}`);
+          const m = await measure();
+          const where = `${w}x${h} ${view} panel ${open ? 'open' : 'closed'}`;
+          assert(m.scrollH <= m.innerH && m.scrollW <= m.innerW, `${where}: the page scrolls (${m.scrollW}x${m.scrollH} in ${m.innerW}x${m.innerH})`);
+          assert(m.bar.bottom <= m.innerH && m.text.bottom <= m.innerH, `${where}: the bar or the text is cut off (${m.bar.bottom}, ${m.text.bottom} of ${m.innerH})`);
+          assert(m.stage.w >= 480 && m.stage.w <= 1280.5 && Math.abs(m.stage.w / m.stage.h - 16 / 9) < 0.02, `${where}: the picture is ${m.stage.w}x${m.stage.h}`);
+          assert(m.stage.bottom <= m.bar.top + 0.5 && m.bar.w >= m.stage.w - 0.5, `${where}: the bar is not under the picture and as wide`);
+          if (m.panel) assert(m.panel.top >= m.stage.top && m.panel.bottom <= m.stage.bottom && m.panel.left >= m.stage.left && m.panel.right <= m.stage.right, `${where}: the panel is not inside the picture`);
+          widths[`${w}x${h} ${view}`] = Math.round(m.stage.w);
+        }
+      }
+    }
+    // The window is lower than the picture would be: it is smaller there.
+    assert(widths['1280x650 authors'] < 1256 && widths['1024x600 authors'] < 1000 && widths['1440x780 authors'] < 1256, `the picture is not smaller in a low window: ${JSON.stringify(widths)}`);
+    console.log(`note: width of the picture: ${JSON.stringify(widths)}`);
+
+    // No jump while playing, and no step by step shrinking in a frame that takes the height of its content.
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 650, deviceScaleFactor: 1, mobile: false });
+    await tab.eval(`arcade.show('sediments'); arcade.play(); ${frames}`);
+    const seen = await tab.eval(`(async () => { const w = []; for (let i = 0; i < 40; i++) { await new Promise(requestAnimationFrame); w.push(document.getElementById('stage').getBoundingClientRect().width); } return new Set(w).size; })()`);
+    assert(seen === 1, `the picture changed its size while playing (${seen} sizes)`);
+    const sizes = [];
+    for (let i = 0; i < 4; i++) {
+      sizes.push(await tab.eval(`document.getElementById('stage').getBoundingClientRect().width`));
+      const height = await tab.eval('document.documentElement.scrollHeight');
+      await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
+      await tab.eval(frames);
+    }
+    assert(new Set(sizes).size === 1, `the picture shrinks in a frame that follows its content: ${sizes}`);
+
+    // The information box is at the pointer and a click on the whole section goes to its depth, in the smaller picture.
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 650, deviceScaleFactor: 1, mobile: false });
+    await tab.eval(`arcade.show('authors'); arcade.seek(arcade.state().last); arcade.pause(); arcade.draw(); ${frames}`);
+    const tip = await findTip(tab, /./, true);
+    assert(tip === null || (tip.inside && tip.markup === 0), 'the box does not stay in the picture in a low window');
+    await tab.eval(`document.querySelector('#section').click(); ${frames}`);
+    await tab.waitFor(`arcade.state().overview >= 1`, 'the whole section');
+    const stage = await tab.eval(`(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    // A click on the whole section goes to the depth it points at: lower in the picture, deeper in the mine.
+    const depths = [];
+    for (const fraction of [0.3, 0.6]) {
+      if (fraction > 0.3) {
+        await tab.eval(`document.querySelector('#section').click(); ${frames}`);
+        await tab.waitFor(`arcade.state().overview >= 1`, 'the whole section again');
+      }
+      const y = stage.y + stage.h * fraction;
+      await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: stage.x + stage.w / 2, y, button: 'left', clickCount: 1 });
+      await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: stage.x + stage.w / 2, y, button: 'left', clickCount: 1 });
+      await tab.waitFor(`arcade.state().overview <= 0`, 'the click to go back to the mine');
+      depths.push(await tab.eval('arcade.depth()'));
+    }
+    assert(depths[1] > depths[0] + 100, `a click lower in the picture did not go deeper: ${depths}`);
   } finally {
     await tab.close();
   }

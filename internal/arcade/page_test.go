@@ -7,10 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"math/rand"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/ctaverna/repolapse/internal/history"
 )
@@ -207,4 +210,46 @@ func FuzzPage(f *testing.F) {
 			t.Fatal("a name got out of its place")
 		}
 	})
+}
+
+// crlfCopy is a copy of the files of a folder, with the text files written with "\r\n" as a checkout on Windows may.
+func crlfCopy(t *testing.T, from fs.FS) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	err := fs.WalkDir(from, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(from, path)
+		if err != nil {
+			return err
+		}
+		switch filepath.Ext(path) {
+		case ".html", ".css", ".js", ".txt", ".mjs", ".json":
+			b = []byte(strings.ReplaceAll(string(b), "\n", "\r\n"))
+		}
+		out[path] = &fstest.MapFile{Data: b}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Every text file of the page, and the lists of words, may have "\r\n" line ends: the page and its data are the same.
+func TestACheckoutWithWindowsLineEndsGivesTheSamePage(t *testing.T) {
+	h := invented()
+	want := pageOf(t, h, "demo", StyleSediments)
+	oldAssets, oldWords := assets, wordFiles
+	t.Cleanup(func() { assets, wordFiles = oldAssets, oldWords })
+	assets, wordFiles = crlfCopy(t, embeddedAssets), crlfCopy(t, embeddedWords)
+	for name, fsys := range map[string]fs.FS{"page/index.html": assets, "stopwords_en.txt": wordFiles} {
+		if b, _ := fs.ReadFile(fsys, name); !strings.Contains(string(b), "\r\n") {
+			t.Fatalf("the copy of %s has no carriage return: the test shows nothing", name)
+		}
+	}
+	if got := pageOf(t, h, "demo", StyleSediments); got != want {
+		t.Error("a checkout with Windows line ends gives another page")
+	}
 }

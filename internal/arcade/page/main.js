@@ -3,7 +3,6 @@
 
 'use strict';
 
-const SPEEDS = [0.5, 1, 2, 4];
 // The words of a person who is not highlighted are grey and this much as bright, so that those of
 // the highlighted person stand out at a glance (R7.2).
 const DIMMED = 0.38;
@@ -103,7 +102,7 @@ function drawCaption(painter, data, view) {
   if (!subject || person < 0 || view.look) return;
   const { width, height } = painter;
   painter.fillRect('rgba(8,8,22,.72)', 0, height - 30 * u, width, 30 * u);
-  painter.fillRect(css(tint(data.highlight, person, personColor(person))), 0, height - 30 * u, 4 * u, 30 * u);
+  painter.fillRect(css(tint(view.highlight, person, personColor(person))), 0, height - 30 * u, 4 * u, 30 * u);
   painter.setFont(13, 10);
   painter.text(painter.fit(data.people[person] + ': ' + subject, 880 * u), 14 * u, height - 15 * u, 13, '#e9e6ff', 'left', 10);
 }
@@ -132,24 +131,25 @@ function kindsByChanges(mine) {
   return mine.kindOrder;
 }
 
-function drawAuthorsText(painter, view, data) {
+function drawAuthorsText(painter, view, data, show = () => true) {
   const { mine } = view;
   const position = view.position;
   const camera = view.camera + view.look;
 
   if (view.overview <= 0) {
     drawYearMarks(painter, mine, position, camera);
-    drawKeywords(painter, view, data, camera);
-    if (view.intro >= 1 || position > 0) drawShaftNames(painter, view, data, camera);
-    if (position < 4 && !view.look) drawTitleCard(painter, data, 120, clamp(4 - position, 0, 1));
-    else {
-      drawDateAndCount(painter, data, view);
-      drawLegend(painter, mine, data);
-      drawCaption(painter, data, view);
+    if (show('words')) drawKeywords(painter, view, data, camera);
+    if (show('names') && (view.intro >= 1 || position > 0)) drawShaftNames(painter, view, data, camera);
+    if (position < 4 && !view.look) {
+      if (show('header')) drawTitleCard(painter, data, 120, clamp(4 - position, 0, 1));
+    } else {
+      if (show('header')) drawDateAndCount(painter, data, view);
+      if (show('legend')) drawLegend(painter, mine, data);
+      if (show('ticker')) drawCaption(painter, data, view);
     }
-    drawMinimap(painter, view, camera);
+    if (show('map')) drawMinimap(painter, view, camera);
   }
-  if (view.overview > 0.75) drawWholeSection(painter, view, data);
+  if (view.overview > 0.75) drawWholeSection(painter, view, data, show);
 }
 
 // The years, or the months, as dashed lines across the rock.
@@ -190,10 +190,10 @@ function drawKeywords(painter, view, data, camera) {
     if (y > front - camera - 12) continue;
     used.push([x, y, w]);
     const fade = clamp(age / 34, 0, 1);
-    const dim = data.highlight >= 0 && person !== data.highlight ? DIMMED : 1;
+    const dim = view.highlight >= 0 && person !== view.highlight ? DIMMED : 1;
     ctx.globalAlpha = clamp(age * 1.2, 0, 1) * lerp(1, 0.5, fade) * dim;
-    const pale = tint(data.highlight, person, [255, 243, 206]);
-    painter.text(shown, x * u, (y - Math.max(0, 1 - age) * 5) * u, size, css(mixColors(pale, tint(data.highlight, person, [170, 164, 214]), fade)), 'center', 9);
+    const pale = tint(view.highlight, person, [255, 243, 206]);
+    painter.text(shown, x * u, (y - Math.max(0, 1 - age) * 5) * u, size, css(mixColors(pale, tint(view.highlight, person, [170, 164, 214]), fade)), 'center', 9);
     ctx.globalAlpha = 1;
   }
 }
@@ -253,7 +253,7 @@ function drawMinimap(painter, view, camera) {
 }
 
 // The whole section: the years along the side, the names of the people in their shafts and the words.
-function drawWholeSection(painter, view, data) {
+function drawWholeSection(painter, view, data, show) {
   const { mine } = view;
   const u = painter.scale;
   const v = mine.overview();
@@ -264,7 +264,7 @@ function drawWholeSection(painter, view, data) {
     painter.text(String(label), 910 * u, y, 14, '#ffe4b0', 'left', 9);
   }
   const spans = [];
-  mine.lanes.forEach((lane, k) => lane.spans.forEach((s) => spans.push([s, k])));
+  if (show('names')) mine.lanes.forEach((lane, k) => lane.spans.forEach((s) => spans.push([s, k])));
   spans.sort((a, b) => b[0][3] - a[0][3]);
   const placed = [];
   for (const [span, k] of spans) {
@@ -279,7 +279,7 @@ function drawWholeSection(painter, view, data) {
     const grey = mine.highlight >= 0 && span[2] !== mine.highlight;
     painter.text(painter.fit(name, width * 1.12 * u), x * u, y * u, 12, grey ? '#cfcfd6' : '#fff3d6', 'center', 8.5, true);
   }
-  const words = [...data.authors.keywords].sort((a, b) => b[4] - a[4]);
+  const words = show('words') ? [...data.authors.keywords].sort((a, b) => b[4] - a[4]) : [];
   for (const [interval, lane, person, text] of words) {
     const y = v.top + ((interval + 1.4) / mine.intervals) * v.rows;
     const width = mine.slot[lane][1] - mine.slot[lane][0];
@@ -289,32 +289,35 @@ function drawWholeSection(painter, view, data) {
     const x = (mine.slot[lane][0] + mine.slot[lane][1]) / 2;
     if (interval > position || w < 12 || placed.some((p) => Math.abs(p[1] - y) < 12 && Math.abs(p[0] - x) < ((p[3] || p[2]) + w) / 2 + 3)) continue;
     placed.push([x, y, width, w]);
-    painter.text(shown, x * u, y * u, 9.5, data.highlight >= 0 && person !== data.highlight ? '#a9a9b6' : '#cfc8f2', 'center', 8);
+    painter.text(shown, x * u, y * u, 9.5, mine.highlight >= 0 && person !== mine.highlight ? '#a9a9b6' : '#cfc8f2', 'center', 8);
   }
 }
 
 // ---- the text of the sediments view ---------------------------------------------------------
 
-function drawSedimentsText(painter, view, data) {
+function drawSedimentsText(painter, view, data, show = () => true) {
   const { sim } = view;
   const u = painter.scale;
   const ctx = painter.ctx;
   const clock = view.clock;
-  drawShaftLabels(painter, sim);
-  if (view.intro >= 1 || view.position > 0) drawWalkerNames(painter, view, sim);
-  drawFallingWords(painter, view, sim, clock);
-  if (view.position < 4) drawTitleCard(painter, data, 190, clamp(4 - view.position, 0, 1));
-  else drawDateAndCount(painter, data, view);
-  if (view.position >= 4 * (view.intervals / 400) || view.position >= 4) {
-    drawAgeLegend(painter, sim);
-    const each = sim.each;
-    painter.text(
-      `${each > 1 ? 'about ' : ''}${formatNumber((sim.fileCount || 0) * each)} files · median age ${ageText(sim.medianDays || 0)}` + (each > 1 ? ` · 1 block = ${each} files` : ''),
-      14 * u, 59 * u, 12, '#c9b8ff', 'left', 9,
-    );
-    drawRisingNote(painter, sim, clock);
+  if (show('names')) drawShaftLabels(painter, sim);
+  if (show('names') && (view.intro >= 1 || view.position > 0)) drawWalkerNames(painter, view, sim);
+  if (show('words')) drawFallingWords(painter, view, sim, clock);
+  if (show('header')) {
+    if (view.position < 4) drawTitleCard(painter, data, 190, clamp(4 - view.position, 0, 1));
+    else drawDateAndCount(painter, data, view);
   }
-  drawCaption(painter, data, view);
+  if (view.position >= 4 * (view.intervals / 400) || view.position >= 4) {
+    if (show('legend')) drawAgeLegend(painter, sim);
+    if (show('header')) {
+      const each = sim.each;
+      painter.text(
+        `${each > 1 ? 'about ' : ''}${formatNumber((sim.fileCount || 0) * each)} files · median age ${ageText(sim.medianDays || 0)}` + (each > 1 ? ` · 1 block = ${each} files` : ''),
+        14 * u, 59 * u, 12, '#c9b8ff', 'left', 9,
+      );
+    }
+  }
+  if (show('ticker')) drawCaption(painter, data, view);
   ctx.globalAlpha = 1;
 }
 
@@ -400,21 +403,9 @@ function drawAgeLegend(painter, sim) {
   }
 }
 
-// A file that was still for a long time and was changed again: a note at the top.
-function drawRisingNote(painter, sim, clock) {
-  const note = sim.note;
-  if (!note || clock - note.time >= 2.2) return;
-  const u = painter.scale;
-  const ctx = painter.ctx;
-  ctx.globalAlpha = clamp((2.2 - (clock - note.time)) * 3, 0, 1);
-  painter.setFont(17, 11, true);
-  const path = sim.paths[note.file].split('/').slice(-2).join('/');
-  painter.text(painter.fit(path, 430 * u), 600 * u, 38 * u, 17, '#fff0b8', 'center', 11, true);
-  painter.text(`comes back after ${ageText(note.days)}`, 600 * u, 57 * u, 13, '#ff9a5c', 'center', 9);
-  ctx.globalAlpha = 1;
-}
-
 // ---- the page ------------------------------------------------------------------------
+
+const cloneSettings = (settings) => ({ ...settings, hidden: [...settings.hidden] });
 
 const SECTION_LABELS = ['See the whole section', 'Back to the mine'];
 
@@ -441,7 +432,11 @@ class Page {
     this.data = data;
     this.views = {};
     this.view = null;
+    this.defaults = defaultsOf(data, document.getElementById('app').dataset.view);
+    this.settings = cloneSettings(this.defaults);
     this.speed = 1;
+    // Whether a part is drawn: the text and the pictures ask this and nothing else (R4.4).
+    this.shows = (name) => !this.settings.hidden.includes(name);
     this.stepClock = new StepClock();
     this.pointer = null; // where the pointer is on the stage, in CSS pixels, or null
     this.hover = null; // the frame round what is under the pointer, in art pixels
@@ -449,6 +444,9 @@ class Page {
     this.last = 0;
     this.visible = true;
     this.picture = document.getElementById('picture');
+    this.plain = document.getElementById('plain');
+    this.plain.width = VIEW_WIDTH;
+    this.plain.height = VIEW_HEIGHT;
     this.text = new TextPainter(document.getElementById('text'));
     this.stage = document.getElementById('stage');
     const layer = () => makeCanvas(VIEW_WIDTH, VIEW_HEIGHT, { alpha: false });
@@ -462,6 +460,7 @@ class Page {
     } catch (error) {
       this.light = null; // no WebGL 2: the same picture, with no light effects
     }
+    this.setLights();
     this.startPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
@@ -471,10 +470,36 @@ class Page {
     return this.views[kind];
   }
 
+  // Whether the picture is drawn with the light effects: the setting is on, and the browser can.
+  get lightsOn() {
+    return !!this.light && this.shows('lights');
+  }
+
+  // Shows the picture of the lights or the plain one: a canvas that has a WebGL context cannot give a 2D one, so
+  // there are two, and the page shows one of them.
+  setLights() {
+    const on = this.lightsOn;
+    this.picture.hidden = !on;
+    this.plain.hidden = on;
+  }
+
+  // The one way to change a setting: the panel, the buttons of the bar, the address and the keys all come here. The
+  // place and the play or pause are kept. The state of the show does not depend on the parts (R4.4).
+  apply(next) {
+    this.settings = cloneSettings(next);
+    this.speed = next.speed;
+    if (!this.view || next.view !== this.view.kind) this.show(next.view);
+    else this.view.configure(next);
+    this.setLights();
+    this.dirty = REDRAW_FRAMES;
+    this.panel?.sync();
+  }
+
   // Shows a view, at the place of the one that was shown. A first view starts at the beginning.
   show(kind) {
     const before = this.view;
     const view = this.viewOf(kind);
+    view.configure(this.settings);
     const position = before ? Math.min(before.position, view.intervals - 1) : 0;
     const playing = before ? before.playing : this.startPlaying;
     this.view = view;
@@ -499,9 +524,9 @@ class Page {
   // Draws the picture and its text.
   render() {
     const view = this.view;
-    const { lights, camera, ambient } = view.draw(this.surface);
-    if (this.light) this.light.frame(this.canvases, lights, camera, ambient, view.clock % 600);
-    else drawPlain(this.picture, this.canvases);
+    const { lights, camera, ambient } = view.draw(this.surface, this.shows);
+    if (this.lightsOn) this.light.frame(this.canvases, lights, camera, ambient, view.clock % 600);
+    else drawPlain(this.plain, this.canvases);
     this.drawText();
     this.updateTip();
   }
@@ -550,8 +575,8 @@ class Page {
     const view = this.view;
     if (!this.stage.clientWidth) return;
     this.text.begin(this.stage.clientWidth);
-    if (view.kind === 'sediments') drawSedimentsText(this.text, view, this.data);
-    else drawAuthorsText(this.text, view, this.data);
+    if (view.kind === 'sediments') drawSedimentsText(this.text, view, this.data, this.shows);
+    else drawAuthorsText(this.text, view, this.data, this.shows);
     if (this.hover) {
       const ctx = this.text.ctx;
       const u = this.text.scale;
@@ -626,10 +651,27 @@ async function readData() {
   return JSON.parse(await new Response(stream).text());
 }
 
+// A choice of the person: it applies at once and is written in the address (R1.4, R5.2).
+function choose(page, change) {
+  page.apply({ ...page.settings, ...change });
+  writeAddress(page);
+}
+
+// The address is written with replaceState, which adds nothing to the history. When the browser refuses, the choice
+// has been made all the same (R5.3).
+function writeAddress(page) {
+  try {
+    const text = writeSettings(page.settings, page.defaults, page.data);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + (text ? '#' + text : ''));
+  } catch (error) {
+    // nothing to do: the address stays as it is
+  }
+}
+
 function connectControls(page) {
   const $ = (id) => document.getElementById(id);
   document.querySelectorAll('#views button').forEach((b) => {
-    b.onclick = () => page.show(b.dataset.view);
+    b.onclick = () => choose(page, { view: b.dataset.view });
   });
   $('play').onclick = () => {
     if (page.view.playing) page.view.pause();
@@ -641,7 +683,7 @@ function connectControls(page) {
     page.dirty = REDRAW_FRAMES;
   };
   $('speed').onclick = () => {
-    page.speed = SPEEDS[(SPEEDS.indexOf(page.speed) + 1) % SPEEDS.length];
+    choose(page, { speed: SPEED_CHOICES[(SPEED_CHOICES.indexOf(page.speed) + 1) % SPEED_CHOICES.length] });
   };
   $('section').onclick = () => {
     if (page.view.toggleOverview) page.view.toggleOverview();
@@ -649,7 +691,13 @@ function connectControls(page) {
   };
   $('fullscreen').hidden = !document.fullscreenEnabled;
   $('fullscreen').onclick = toggleFullScreen;
+  const inPanel = (event) => event.target instanceof Element && event.target.closest('#panel');
   page.stage.onpointermove = (event) => {
+    if (inPanel(event)) {
+      page.pointer = null;
+      page.updateTip();
+      return;
+    }
     const box = page.stage.getBoundingClientRect();
     page.pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
     page.updateTip();
@@ -662,6 +710,7 @@ function connectControls(page) {
   };
   // A click on the whole section goes to that depth.
   page.stage.onpointerup = (event) => {
+    if (inPanel(event)) return;
     const box = page.stage.getBoundingClientRect();
     const row = (event.clientY - box.top) / (page.stage.clientWidth / VIEW_WIDTH);
     if (page.view.goToDepth && page.view.goToDepth(row)) page.dirty = REDRAW_FRAMES;
@@ -672,12 +721,130 @@ function connectControls(page) {
   }).observe(page.stage);
 }
 
+// ---- the panel ---------------------------------------------------------------------------
+
+const LENGTH_LABEL = (n) => `${n} seconds`;
+
+// The panel of the settings, over the picture at the lower right. It is plain HTML in the page: the radios, the lists
+// and the boxes are the ones of the browser, so the keyboard and the readers of the screen work with them (R1.5).
+class Panel {
+  constructor(page) {
+    this.page = page;
+    this.root = document.getElementById('panel');
+    this.gear = document.getElementById('gear');
+    this.length = document.getElementById('length');
+    this.highlight = document.getElementById('highlight');
+    this.note = document.getElementById('lights-note');
+    this.lightsBox = this.root.querySelector('input[data-part="lights"]');
+    const { data } = page;
+
+    // The people that can be highlighted.
+    const nobody = document.createElement('option');
+    nobody.value = '-1';
+    nobody.textContent = 'Nobody';
+    this.highlight.replaceChildren(nobody, ...authorChoices(data).map(({ person, name }) => {
+      const option = document.createElement('option');
+      option.value = String(person);
+      option.textContent = name;
+      return option;
+    }));
+
+    this.gear.onclick = () => (this.isOpen ? this.close(true) : this.open());
+    this.root.querySelectorAll('input[name="view"]').forEach((input) => {
+      input.onchange = () => input.checked && choose(page, { view: input.value });
+    });
+    this.root.querySelectorAll('input[name="speed"]').forEach((input) => {
+      input.onchange = () => input.checked && choose(page, { speed: Number(input.value) });
+    });
+    this.length.onchange = () => choose(page, { seconds: Number(this.length.value) });
+    this.highlight.onchange = () => choose(page, { highlight: Number(this.highlight.value) });
+    this.root.querySelectorAll('input[data-part]').forEach((input) => {
+      input.onchange = () => {
+        const hidden = page.settings.hidden.filter((name) => name !== input.dataset.part);
+        if (!input.checked) hidden.push(input.dataset.part);
+        choose(page, { hidden: PART_NAMES.filter((name) => hidden.includes(name)) });
+      };
+    });
+    document.getElementById('reset').onclick = () => {
+      // Every setting but the view goes back to the default of the page.
+      page.apply({ ...page.defaults, view: page.settings.view });
+      writeAddress(page);
+    };
+    // Escape closes it and gives the focus back to the button. A click anywhere else closes it too.
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.isOpen) {
+        event.preventDefault();
+        this.close(true);
+      }
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (this.isOpen && event.target instanceof Node && !this.root.contains(event.target) && !this.gear.contains(event.target)) this.close(false);
+    });
+  }
+
+  get isOpen() {
+    return !this.root.hidden;
+  }
+
+  open() {
+    this.root.hidden = false;
+    this.gear.setAttribute('aria-expanded', 'true');
+    this.sync();
+    const first = this.root.querySelector('input[name="view"]:checked') || this.root.querySelector('input, select, button');
+    if (first) first.focus();
+  }
+
+  close(focus) {
+    this.root.hidden = true;
+    this.gear.setAttribute('aria-expanded', 'false');
+    if (focus) this.gear.focus();
+  }
+
+  // Puts the controls as the settings are. The lengths: automatic, the fixed ones, and the one the page was made
+  // with or the address gave when it is not among them.
+  sync() {
+    const { settings, defaults, data } = this.page;
+    const auto = data.autoSeconds;
+    const lengths = [{ seconds: auto, label: `Automatic (${auto} s)` }];
+    const add = (n) => {
+      if (!lengths.some((l) => l.seconds === n)) lengths.push({ seconds: n, label: LENGTH_LABEL(n) });
+    };
+    LENGTH_CHOICES.forEach(add);
+    add(defaults.seconds);
+    add(settings.seconds);
+    this.length.replaceChildren(...lengths.map((l) => {
+      const option = document.createElement('option');
+      option.value = String(l.seconds);
+      option.textContent = l.label;
+      return option;
+    }));
+    this.length.value = String(settings.seconds);
+    this.highlight.value = String(settings.highlight);
+    if (this.highlight.value !== String(settings.highlight)) this.highlight.value = '-1';
+    this.root.querySelectorAll('input[name="view"]').forEach((i) => (i.checked = i.value === settings.view));
+    this.root.querySelectorAll('input[name="speed"]').forEach((i) => (i.checked = Number(i.value) === settings.speed));
+    this.root.querySelectorAll('input[data-part]').forEach((i) => (i.checked = !settings.hidden.includes(i.dataset.part)));
+    // A part that the view does not have is left out.
+    const authors = settings.view === 'authors';
+    this.root.querySelectorAll('[data-only="authors"]').forEach((e) => (e.hidden = !authors));
+    // Without WebGL 2 the lights are off, and the switch says why.
+    const noLights = !this.page.light;
+    this.lightsBox.disabled = noLights;
+    if (noLights) this.lightsBox.checked = false;
+    this.note.hidden = !noLights;
+    this.note.textContent = noLights ? 'The lights need WebGL 2, which this browser does not have.' : '';
+  }
+}
+
 // The keys: space plays and pauses, left and right move one second, Home goes to the start and f is full screen (R2.5).
+// A list or a field of the panel keeps its own keys.
 function connectKeys(page) {
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const onField = event.target instanceof HTMLInputElement;
-    const onButton = event.target instanceof HTMLButtonElement;
+    const target = event.target;
+    if (target instanceof Element && target.closest('#panel')) return;
+    const onField = target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
+    const onButton = target instanceof HTMLButtonElement;
     let handled = true;
     if (event.key === ' ' && !onField && !onButton) {
       if (page.view.playing) page.view.pause();
@@ -699,22 +866,13 @@ function toggleFullScreen() {
   else document.getElementById('app').requestFullscreen().catch(() => {});
 }
 
-// The address: #style=authors|sediments, and #t=SECONDS to start there, paused. A value of any other kind is ignored (R2.6).
-function readAddress() {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const style = params.get('style');
-  const t = params.get('t');
-  return {
-    style: style === 'authors' || style === 'sediments' ? style : null,
-    seconds: t !== null && /^\d{1,9}(\.\d{1,6})?$/.test(t) ? Number(t) : null,
-  };
-}
-
+// The address: #style=, #duration=, #speed=, #highlight=, #hud= and #scenery= for the settings, and #t=SECONDS to start
+// there, paused. A value of any other kind is ignored (R5.1). It is read at the start and when it changes.
 function applyAddress(page) {
-  const { style, seconds } = readAddress();
-  if (style && style !== page.view.kind) page.show(style);
-  if (seconds !== null) {
-    page.jumpTo(page.view.positionAt(seconds));
+  const { settings, t } = readSettings(window.location.hash.slice(1), page.defaults, page.data);
+  page.apply(settings);
+  if (t !== null) {
+    page.jumpTo(page.view.positionAt(t));
     page.view.pause();
   }
 }
@@ -747,12 +905,15 @@ function exposeTestInterface(page) {
       return page.state();
     },
     state: () => page.state(),
-    show: (kind) => page.show(kind),
+    show: (kind) => choose(page, { view: kind }),
+    apply: (change) => choose(page, change),
+    settings: () => JSON.parse(JSON.stringify(page.settings)),
     seek: (position) => page.view.seek(position),
     secondsAt: () => page.view.secondsAt(page.view.position),
     play: () => page.view.play(),
     pause: () => page.view.pause(),
     draw: () => page.render(),
+    depth: () => (page.view.camera || 0) + (page.view.look || 0),
   };
 }
 
@@ -764,8 +925,7 @@ async function start() {
     if (document.fonts) await Promise.race([document.fonts.load('16px "Jersey 15"').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
     connectControls(page);
     connectKeys(page);
-    const { style } = readAddress();
-    page.show(style || (document.getElementById('app').dataset.view === 'sediments' ? 'sediments' : 'authors'));
+    page.panel = new Panel(page);
     applyAddress(page);
     window.addEventListener('hashchange', () => applyAddress(page));
     exposeTestInterface(page);

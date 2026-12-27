@@ -261,7 +261,9 @@ class LightPipeline {
 // The picture with no light effects: the colours, as they are.
 function drawPlain(canvas, layers) {
   const ctx = canvas.getContext('2d');
-  canvas.width = VIEW_WIDTH;
-  canvas.height = VIEW_HEIGHT;
+  if (canvas.width !== VIEW_WIDTH || canvas.height !== VIEW_HEIGHT) {
+    canvas.width = VIEW_WIDTH;
+    canvas.height = VIEW_HEIGHT;
+  }
   ctx.drawImage(layers.albedo, 0, 0);
 }

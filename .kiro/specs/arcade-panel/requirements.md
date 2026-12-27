@@ -19,7 +19,7 @@ Glossary: *setting* = one of the choices of R1.2. *Part* = something drawn that 
 1. The bar of the page SHALL have a gear button that opens and closes the panel. The panel SHALL lie over the
    picture, at its lower right, SHALL NOT change the size of the picture, and SHALL work in full screen too.
 2. The panel SHALL hold, in this order: the view, the length, the speed, the highlighted author, the panels and
-   the scenery (R4), and a button that puts every setting back to the default of the page. The parts that the
+   the scenery (R4), and a button that puts every setting but the view back to the default of the page. The parts that the
    view on show does not have SHALL be left out.
 3. A choice SHALL apply at once. It SHALL keep the place in the history, and the replay SHALL go on playing, or
    stay paused, as it was.
@@ -69,8 +69,8 @@ Glossary: *setting* = one of the choices of R1.2. *Part* = something drawn that 
    | `lights` | lights, glow and fog; off, it is the picture of a browser with no WebGL 2 | both |
    | `particles` | sparks, chips, dust and sparkles | both |
 
-3. All SHALL be on at the start. The marks of the years, the box under the pointer and the note about a file
-   that comes back SHALL NOT be parts: the first is the scale, the second is asked for, the third goes with `header`.
+3. All SHALL be on at the start. The marks of the years and the box under the pointer SHALL NOT be parts: the first
+   is the scale, the second is asked for.
 4. A part that is off SHALL NOT be drawn. The state of the simulation SHALL NOT depend on the parts, so turning one
    off and on again SHALL give the picture there would have been.
 5. WITHOUT WebGL 2 the switch of the lights SHALL be off and disabled, and say why.
@@ -89,15 +89,29 @@ Glossary: *setting* = one of the choices of R1.2. *Part* = something drawn that 
 3. WHEN the browser refuses to change the address, the choice SHALL apply all the same.
 4. With `t` and `duration` together, `t` SHALL be a second of the show with that length.
 
-## R6. Quality
+## R6. A cleaner picture that fits the window
+
+**User story:** as a user on a laptop, I want to see the picture and its controls together, without scrolling.
+
+1. The note with the name of a file that was changed again after a long time, at the top of the sediments, SHALL be
+   removed. The block SHALL still rise and warm.
+2. Out of full screen, the picture, the bar and the text under it SHALL all be in the window, with no scrolling: WHEN the
+   window is not high enough the picture SHALL get smaller, in the ratio 16:9 and centred, with the bar and the text as wide
+   as it is or wider. It SHALL NOT be wider than now.
+3. The picture SHALL NOT get narrower than 480 pixels, or than the window when that is narrower: below that the page
+   scrolls, as now.
+4. The size SHALL follow the window when it changes, and the text when it changes with the view, with no jump while
+   playing. Full screen SHALL NOT change.
+
+## R7. Quality
 
 1. The page SHALL still be one file that makes no request, with the same policy, and under 1 MB for every history of the
    gallery. It SHALL be at most 60 KB larger than before.
 2. With no choice made, both views SHALL play as before this change: same steps, same state, same keywords.
 3. A choice SHALL be on screen in less than half a second on the histories of the gallery, on a recent laptop.
 4. Tests in Go SHALL cover the two new options and the new data, with the golden file. Tests in Node SHALL cover R2.2, R4.4,
-   R6.2 and the reading and writing of the address, with hostile values.
+   R7.2 and the reading and writing of the address, with hostile values.
 5. The test in a browser SHALL open the panel, change every setting in both views, reload the page from the address
-   it left, and find the same settings, no error and no request.
+   it left, and find the same settings, no error and no request. It SHALL check R6.2 at 1440x780, 1280x650 and 1024x600.
 6. The README and the help SHALL describe the panel, the options and the address. `docs/algorithms.md` SHALL say where the
    keywords are chosen.

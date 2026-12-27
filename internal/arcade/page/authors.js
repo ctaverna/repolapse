@@ -42,6 +42,17 @@ class Mine {
     this.buildLanterns();
   }
 
+  // Highlights another person (or nobody, with -1). The colours of the rock, the crystals and the whole section
+  // depend on it, so they are made again, when they are next wanted.
+  setHighlight(person) {
+    if (person === this.highlight) return;
+    this.highlight = person;
+    this.buildCrystals();
+    this.chunks.clear();
+    this.job = null;
+    this.overviewImage = null;
+  }
+
   // A colour, or grey when it belongs to a person who is not the highlighted one.
   shade(person, color) {
     return tint(this.highlight, person, color);
@@ -706,7 +717,8 @@ class AuthorsView {
     this.data = data;
     this.mine = new Mine(data);
     this.intervals = this.mine.intervals;
-    this.rate = this.intervals / data.seconds; // intervals a second at speed 1x
+    this.seconds = data.seconds;
+    this.rate = this.intervals / this.seconds; // intervals a second at speed 1x
     this.sky = null;
     this.geometry = { top: 0, scale: 1 }; // where the mine is on the picture, for the text
     this.reset();
@@ -899,6 +911,18 @@ class AuthorsView {
     this.particles = this.particles.filter((p) => p.life > 0);
   }
 
+  // The highlighted person, or -1.
+  get highlight() {
+    return this.mine.highlight;
+  }
+
+  // Takes the length and the highlight of the settings. The place is kept: only the speed of the dig and the colours change.
+  configure({ seconds, highlight }) {
+    this.seconds = seconds;
+    this.rate = this.intervals / seconds;
+    this.mine.setHighlight(highlight);
+  }
+
   // The seconds of the show at which a position falls, at speed 1x, and the position at a time.
   secondsAt(position) {
     return position / this.rate;
@@ -976,14 +1000,16 @@ class AuthorsView {
   // ---- drawing ----------------------------------------------------------------------
 
   // Draws what is seen, in the three layers, and gives the lights and the numbers the
-  // light effects need.
-  draw(surface) {
+  // light effects need. show says whether a part is drawn: here only the particles (sparks, dust and
+  // sparkles) are asked for. The state of the view does not depend on it.
+  draw(surface, show = () => true) {
+    const particles = show('particles');
     const lights = [];
     const { mine } = this;
     const cm = Math.round(this.camera + this.look);
     let ambient = 0;
     if (this.overview <= 0) {
-      this.drawDive(surface, cm, lights);
+      this.drawDive(surface, cm, lights, particles);
       this.geometry = { top: -cm, scale: 1 };
     } else {
       const v = mine.overview();
@@ -994,7 +1020,7 @@ class AuthorsView {
       ambient = clamp(this.overview / 0.6, 0, 1);
       this.geometry = { top: v.top, scale: fullScale };
       if (this.overview < 1) {
-        if (grow < 0.02) this.drawDive(surface, cm, lights);
+        if (grow < 0.02) this.drawDive(surface, cm, lights, particles);
         else this.drawZoomingOut(surface, v, top, scale);
       }
       const fade = clamp((this.overview - 0.45) / 0.5, 0, 1);
@@ -1056,7 +1082,7 @@ class AuthorsView {
   }
 
   // The mine at the front of the dig: sky, rock, carts, lights, miners and sparks.
-  drawDive(surface, cm, lights) {
+  drawDive(surface, cm, lights, particles) {
     const { albedo: A, emissive: E, occlusion: O } = surface;
     const { mine } = this;
     A.fillStyle = '#05060d';
@@ -1109,6 +1135,7 @@ class AuthorsView {
       }
     }
     this.drawMiners(surface, cm, lights);
+    if (!particles) return;
     for (const p of this.particles) {
       fillRect(A, css(p.color), p.x, p.y - cm, 2, 2);
       fillRect(E, css(p.color, Math.min(1, p.life * 2)), p.x, p.y - cm, 2, 2);
