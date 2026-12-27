@@ -58,6 +58,7 @@ class SedimentSim {
     this.each = s.each;
     this.days = data.size / 86400; // days in an interval
     this.few = data.people.length <= FEW_AUTHORS;
+    this.highlight = data.highlight; // the person who stays in colour, or -1
 
     // In a history shorter than about four years every age is scaled down.
     const spanDays = this.intervals * this.days;
@@ -321,14 +322,16 @@ class SedimentSim {
   walker(person, group) {
     let w = this.walkers.get(person);
     if (!w) {
-      if (!this.few && this.walkers.size >= MAX_WALKERS && person >= 0) {
+      // The highlighted person always has a place: the cap does not hold for them (R7.3).
+      if (!this.few && this.walkers.size >= MAX_WALKERS && person >= 0 && person !== this.highlight) {
         let idlest = null;
         for (const q of this.walkers.values()) {
-          if (q.person >= 0 && !q.queue.length && (!idlest || q.lastWork < idlest.lastWork)) idlest = q;
+          if (q.person >= 0 && q.person !== this.highlight && !q.queue.length && (!idlest || q.lastWork < idlest.lastWork)) idlest = q;
         }
         if (idlest && idlest.lastWork < this.interval - 1 && (this.clock - idlest.arrived > 1.1 || !this.animate)) this.walkers.delete(idlest.person);
         else return this.walker(-1, group);
       }
+      if (!this.few && person === this.highlight && this.walkers.size >= MAX_WALKERS) this.makeRoom();
       w = {
         person, x: clamp((this.targetX[group] || VIEW_WIDTH / 2) + this.targetWidth[group] / 2, 40, VIEW_WIDTH - 40),
         arrived: this.clock, lastWork: this.interval, threwAt: -9, facing: 0, alpha: 0, angle: 1.57,
@@ -346,6 +349,16 @@ class SedimentSim {
     w.recent.set(group, (w.recent.get(group) || 0) + 1);
     w.lastWork = this.interval;
     return w;
+  }
+
+  // Sends away the walker who has been idle the longest, to give a place to the highlighted person. A
+  // walker with changes to fire stays: the place is then taken over the cap, for a while.
+  makeRoom() {
+    let idlest = null;
+    for (const q of this.walkers.values()) {
+      if (q.person !== this.highlight && !q.queue.length && (!idlest || q.lastWork < idlest.lastWork)) idlest = q;
+    }
+    if (idlest) this.walkers.delete(idlest.person);
   }
 
   // The point over a shaft where a file is dropped from.
@@ -669,6 +682,13 @@ class SedimentSim {
     return late;
   }
 
+  // Goes to an interval from the start, whatever was played before: the same place gives the same
+  // state, apart from the order of the blocks (R8.4).
+  jump(interval) {
+    this.reset();
+    this.seek(interval, false);
+  }
+
   // Goes to an interval. A step forward of a few intervals is animated; a jump back, or far
   // forward, puts every file in its shaft with its heat at once (R8.4).
   seek(interval, animated) {
@@ -857,7 +877,7 @@ class SedimentsView {
     this.position = clamp(position, 0, this.intervals - 1);
     this.playing = false;
     this.intro = 1;
-    this.sim.seek(this.position, false);
+    this.sim.jump(this.position);
   }
 
   play() {
@@ -867,6 +887,45 @@ class SedimentsView {
 
   pause() {
     this.playing = false;
+  }
+
+  // The seconds of the show at which a position falls, at speed 1x, and the position at a time.
+  secondsAt(position) {
+    let seconds = 0;
+    const whole = Math.min(this.intervals - 1, Math.floor(position));
+    for (let b = 0; b < whole; b++) seconds += this.durations[b];
+    return seconds + (position - whole) * this.durations[whole];
+  }
+
+  positionAt(seconds) {
+    let left = Math.max(0, seconds);
+    for (let b = 0; b < this.intervals; b++) {
+      if (left < this.durations[b]) return b + left / this.durations[b];
+      left -= this.durations[b];
+    }
+    return this.intervals - 1;
+  }
+
+  // What is under a point of the picture (in art pixels): the lines of the information box and the
+  // frame to draw round it: the path, how long the file was still, who changed it last and when.
+  describeAt(x, y) {
+    const { sim } = this;
+    const z = sim.drawnBlockSize;
+    for (let i = 0; i < sim.pathCount; i++) {
+      if (!sim.alive[i] || x < sim.drawX[i] || x >= sim.drawX[i] + z || y < sim.drawY[i] || y >= sim.drawY[i] + z) continue;
+      const days = Math.max(0, sim.interval - sim.lastChange[i]) * sim.days;
+      const color = mixColors(HEAT_COLORS[sim.heat(i) | 0], WHITE, 0.35);
+      const lines = [{ text: sim.paths[i], heading: true }];
+      if (sim.author[i] < 0) {
+        lines.push({ text: 'Not changed since before this history', color });
+      } else {
+        lines.push({ text: days < sim.days ? 'Changed just now' : 'Still for ' + ageText(days), color });
+        const when = formatDate(this.data.first + sim.lastChange[i] * this.data.size, this.data.size < 4e5);
+        lines.push({ text: `Last change: ${when} · ${sim.people[sim.author[i]]}` });
+      }
+      return { lines, frame: { x: sim.drawX[i], y: sim.drawY[i], w: z, h: z } };
+    }
+    return null;
   }
 
   // One step of 1/60 of a second: the history goes on, slower when the cannons are late, and then the world moves.
@@ -906,15 +965,20 @@ class SedimentsView {
 
   // ---- drawing -------------------------------------------------------------------------
 
+  // Whether a person is shown in grey, because another one is highlighted (R7.2).
+  isGrey(person) {
+    return this.sim.highlight >= 0 && person !== this.sim.highlight;
+  }
+
   // The sprite of a block, by heat and variant: the picture and the glow of the hot ones.
-  tile(heat, variant) {
+  tile(heat, variant, grey = false) {
     const z = this.sim.drawnBlockSize;
-    const id = z * 1000 + heat * 8 + variant;
+    const id = z * 1000 + heat * 8 + variant + (grey ? 1e6 : 0);
     let tile = this.sprites.get(id);
     if (tile) return tile;
     const body = makeCanvas(z, z);
     const glow = makeCanvas(z, z);
-    const color = HEAT_COLORS[heat];
+    const color = grey ? toGrey(HEAT_COLORS[heat]) : HEAT_COLORS[heat];
     for (let j = 0; j < z; j++) {
       for (let i = 0; i < z; i++) {
         const bottomEdge = i === z - 1 || j === z - 1;
@@ -1033,7 +1097,7 @@ class SedimentsView {
         continue;
       }
       const heat = sim.heat(i);
-      const [body, glow] = this.tile(heat | 0, (hash2(i, 3) * 5) | 0);
+      const [body, glow] = this.tile(heat | 0, (hash2(i, 3) * 5) | 0, this.isGrey(sim.author[i]));
       const x = Math.round(sim.drawX[i]);
       const y = Math.round(sim.drawY[i]);
       A.drawImage(body, x, y);
@@ -1068,15 +1132,18 @@ class SedimentsView {
       if (height > 16) O.fillRect(x + 3, FLOOR - height + 14, width - 6, height);
       let heat = 0;
       let tops = 0;
+      let greys = 0;
       for (const column of stacks) {
         const top = column[column.length - 1];
         if (top != null) {
           heat += sim.heat(top);
           tops++;
+          if (this.isGrey(sim.author[top])) greys++;
         }
       }
       if (!tops) continue;
-      const color = HEAT_COLORS[(heat / tops) | 0];
+      const hot = HEAT_COLORS[(heat / tops) | 0];
+      const color = greys * 2 > tops ? toGrey(hot) : hot; // grey when most of the tops are grey
       const strength = clamp(1 - heat / tops / 12, 0.12, 1);
       const count = Math.ceil(width / 110);
       for (let j = 0; j < count; j++) {
@@ -1093,10 +1160,11 @@ class SedimentsView {
     const x = Math.round(w.x);
     const bob = w.walking ? (Math.abs(Math.sin(clock * 14 + w.person)) * 3) | 0 : 0;
     const y = WALKWAY - bob;
-    const color = w.person < 0 ? GREY : personColor(w.person);
+    const grey = w.person < 0 || this.isGrey(w.person);
+    const color = w.person < 0 ? GREY : grey ? toGrey(personColor(w.person)) : personColor(w.person);
     const offset = Math.round(w.offset ?? -15);
     A.globalAlpha = w.alpha;
-    A.drawImage(w.person < 0 ? greyMinerSprite() : minerSprite(w.person, w.facing), x + offset - 7, y - 15);
+    A.drawImage(w.person < 0 ? greyMinerSprite() : minerSprite(w.person, w.facing, grey), x + offset - 7, y - 15);
     this.drawCannon(A, E, w, x, sinceShot, color);
     A.globalAlpha = 1;
     if (!idle) fillRect(E, '#fff2b0', x + offset + (w.facing ? -5 : 3), y - 12, 2, 1);
@@ -1143,10 +1211,11 @@ class SedimentsView {
       const p = 1 - sim.flight[i];
       const q = Math.min(1, p / 0.62);
       const heat = sim.riseHeat[i] * (1 - q);
-      const [body, glow] = this.tile(heat | 0, (hash2(i, 3) * 5) | 0);
+      const grey = this.isGrey(sim.author[i]);
+      const [body, glow] = this.tile(heat | 0, (hash2(i, 3) * 5) | 0, grey);
       const x = Math.round(sim.drawX[i]);
       const y = Math.round(sim.drawY[i]);
-      const color = HEAT_COLORS[heat | 0];
+      const color = grey ? toGrey(HEAT_COLORS[heat | 0]) : HEAT_COLORS[heat | 0];
       if (p < 0.62) {
         for (let j = 1; j < 7; j++) {
           if (y + z + j * 5 <= FLOOR) fillRect(E, css(color, 0.34 - j * 0.045), x + j * 0.7, y + z + j * 5 - 5, z - j * 1.4, 5);
@@ -1161,7 +1230,8 @@ class SedimentsView {
       if (lights.length < 58) lights.push({ x: x + z / 2, y: y + z / 2, radius: 50 + 50 * q, intensity: 0.35 + 0.6 * q, color });
       return;
     }
-    const color = sim.author[i] < 0 ? [200, 200, 210] : personColor(sim.author[i]);
+    const shot = sim.author[i] < 0 ? [200, 200, 210] : personColor(sim.author[i]);
+    const color = this.isGrey(sim.author[i]) ? toGrey(shot) : shot;
     const p = 1 - sim.flight[i];
     const size = clamp(z * 0.45, 3, 6);
     for (let q = 4; q > 0; q--) {

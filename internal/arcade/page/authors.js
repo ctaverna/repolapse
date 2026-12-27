@@ -23,6 +23,7 @@ class Mine {
   constructor(data) {
     this.data = data;
     this.people = data.people;
+    this.highlight = data.highlight; // the person who stays in colour, or -1
     this.lanes = data.authors.lanes;
     this.intervals = data.counts.length;
     this.laneCount = this.lanes.length;
@@ -39,6 +40,11 @@ class Mine {
     this.buildTunnels();
     this.buildCrystals();
     this.buildLanterns();
+  }
+
+  // A colour, or grey when it belongs to a person who is not the highlighted one.
+  shade(person, color) {
+    return tint(this.highlight, person, color);
   }
 
   secondsAt(interval) {
@@ -213,6 +219,8 @@ class Mine {
       for (let b = 0; b < this.intervals; b++) {
         const cell = this.cells[k][b];
         if (!cell) continue;
+        const span = this.spanAt(k, b);
+        const person = span ? span[2] : -1;
         let count = 0;
         for (let i = 2; i < cell.length; i += 2) {
           const kind = cell[i];
@@ -228,13 +236,13 @@ class Mine {
             const center = this.centerX[k][y];
             const side = place < 0.42 ? 0 : place < 0.84 ? 1 : 2; // the left wall, the right wall, inside
             const x = side === 0 ? center - half + 1 : side === 1 ? center + half - 1 : center + (hash2(seed + 3, k) - 0.5) * half * 1.3;
-            this.crystals.push({ y, lane: k, kind, size, side, x });
+            this.crystals.push({ y, lane: k, kind, size, side, x, person });
           }
         }
         if (cell[1] >= 8 && (b + k) % 4 === 0) {
           this.veins.push({
             x: this.centerX[k][b * ROWS_PER_INTERVAL], y: b * ROWS_PER_INTERVAL,
-            color: personColor(cell[2]), strength: Math.min(1, 0.25 + Math.log2(cell[1]) / 11),
+            color: this.shade(person, personColor(cell[2])), strength: Math.min(1, 0.25 + Math.log2(cell[1]) / 11),
           });
         }
       }
@@ -518,7 +526,7 @@ class Mine {
   drawCrystals(dug, glow, paint, near) {
     for (const g of this.crystals) {
       if (!near(g.y, 14)) continue;
-      const base = personColor(g.kind);
+      const base = this.shade(g.person, personColor(g.kind));
       const light = css(mixColors(base, WHITE, 0.55));
       const dark = css(scaleColor(base, 0.5));
       const color = css(base);
@@ -636,7 +644,8 @@ class Mine {
         for (let i = 2; i < cell.length; i += 2) colors.set(cell[i], (colors.get(cell[i]) || 0) + Math.sqrt(cell[i + 1]) * weight);
       }
       const list = [...colors].sort((a, b) => a[0] - b[0]);
-      shafts.push({ center, half, list, total: list.reduce((sum, v) => sum + v[1], 0), intensity: intensity / busiest });
+      const span = this.spanAt(k, Math.min(this.intervals - 1, Math.floor(interval)));
+      shafts.push({ person: span ? span[2] : -1, center, half, list, total: list.reduce((sum, v) => sum + v[1], 0), intensity: intensity / busiest });
     }
     return shafts;
   }
@@ -655,8 +664,9 @@ class Mine {
     const q = hash2(x >> 1, y >> 1);
     if (q < 0.12 + intensity * 1.05) {
       const z = (0.45 + q * 0.6) * (0.45 + intensity * 0.75);
-      put(image, o, personColor(kind), z);
-      put(glowImage, o, personColor(kind), z * 0.42 * intensity);
+      const color = this.shade(shaft.person, personColor(kind));
+      put(image, o, color, z);
+      put(glowImage, o, color, z * 0.42 * intensity);
     }
   }
 
@@ -861,7 +871,8 @@ class AuthorsView {
         const sparks = Math.min(7, 2 + Math.log2(pose.weight + 1));
         for (let j = 0; j < sparks; j++) {
           const types = pose.types;
-          const color = this.random() < 0.65 ? personColor(types.length ? types[(this.random() * types.length) | 0][0] : pose.person) : [255, 226, 150];
+          const kind = types.length ? types[(this.random() * types.length) | 0][0] : pose.person;
+          const color = this.random() < 0.65 ? tint(this.mine.highlight, pose.person, personColor(kind)) : [255, 226, 150];
           this.particles.push({
             x: pose.x + direction * 10, y: (this.front(k) | 0) - 2,
             vx: (this.random() - 0.5) * 95, vy: -30 - this.random() * 95, life: 0.5 + this.random() * 0.6, color,
@@ -886,6 +897,75 @@ class AuthorsView {
       }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  // The seconds of the show at which a position falls, at speed 1x, and the position at a time.
+  secondsAt(position) {
+    return position / this.rate;
+  }
+
+  positionAt(seconds) {
+    return clamp(seconds * this.rate, 0, this.intervals - 1);
+  }
+
+  // What is under a point of the picture (in art pixels): the lines of the information box, as
+  // text and a colour, and the frame to draw round it. A dig tells whose it is, when and how
+  // many commits; a pause tells how long it lasted. Gives null when there is nothing.
+  describeAt(x, y) {
+    const { mine } = this;
+    const { top, scale } = this.geometry;
+    const row = (y - top) / scale;
+    const b = Math.floor(row / ROWS_PER_INTERVAL);
+    if ((this.overview > 0 && this.overview < 1) || b < 0 || b > this.position || b >= this.intervals) return null;
+    const date = (interval) => formatDate(mine.secondsAt(interval), this.data.size < 4e5);
+    const frame = (lane, interval) => {
+      const at = interval * ROWS_PER_INTERVAL;
+      const r = mine.halfWidth[lane][at] + 4;
+      const e = Math.max(3, ROWS_PER_INTERVAL * scale * 0.8);
+      return { x: mine.centerX[lane][at] - r, y: top + (interval + 0.5) * ROWS_PER_INTERVAL * scale - e, w: r * 2, h: e * 2 };
+    };
+    for (const p of mine.pauses) {
+      if (b >= p.from && b < p.to && p.to <= this.position && Math.abs(x - mine.centerX[p.lane][b * ROWS_PER_INTERVAL]) < 14) {
+        return {
+          lines: [
+            { text: mine.nameAt(p.lane, b), heading: true },
+            { text: `Dig stopped: ${formatNumber(p.days)} ${plural(p.days, 'day', 'days')} with no commit` },
+            { text: date(p.from) + ' – ' + date(p.to) },
+          ],
+          frame: frame(p.lane, b),
+        };
+      }
+    }
+    const depth = clamp(row | 0, 0, mine.height);
+    for (let k = 0; k < mine.laneCount; k++) {
+      if (!(mine.halfWidth[k][depth] > 2 && Math.abs(x - mine.centerX[k][depth]) < mine.halfWidth[k][depth] + 4)) continue;
+      const span = mine.spanAt(k, b);
+      if (!span) return null;
+      const lines = [{ text: mine.nameAt(k, b), heading: true }];
+      if (span[3]) lines.push({ text: `${date(span[0])} – ${date(span[1])}: ${formatNumber(span[3])} ${plural(span[3], 'commit', 'commits')}` });
+      lines.push({ text: date(b) });
+      let found = b;
+      for (const d of this.overview > 0 ? [0, 1, -1, 2, -2, 3, -3] : [0, 1, -1, 2, -2]) {
+        if (mine.cells[k][b + d] && b + d <= this.position) {
+          found = b + d;
+          break;
+        }
+      }
+      const cell = mine.cells[k][found];
+      if (cell && found <= this.position) {
+        for (let i = 2; i < cell.length; i += 2) {
+          const n = cell[i + 1];
+          lines.push({
+            text: `◆ ${this.data.authors.kinds[cell[i]]} · ${formatNumber(n)} ${plural(n, 'change', 'changes')}`,
+            color: mine.shade(span[2], mixColors(personColor(cell[i]), WHITE, 0.2)),
+          });
+        }
+      } else {
+        lines.push({ text: 'No activity in this period' });
+      }
+      return { lines, frame: frame(k, found) };
+    }
+    return null;
   }
 
   // Whether anything is moving, so that the page draws.
@@ -1078,7 +1158,7 @@ class AuthorsView {
         fillRect(A, css(scaleColor(mine.palette(x, rowAt)[2 + (i & 1)], 0.95)), x, y - 1 - hash2(i, k + 3) * 2, 2 + hash2(i, 5) * 2, 3);
       }
       for (const pose of poses) this.drawMiner(A, E, lights, pose, y);
-      if (poses.length) lights.push({ x: center, y: y - 10, radius: 66, intensity: 0.55, color: personColor(poses[0].person) });
+      if (poses.length) lights.push({ x: center, y: y - 10, radius: 66, intensity: 0.55, color: mine.shade(poses[0].person, personColor(poses[0].person)) });
     }
   }
 
@@ -1087,7 +1167,8 @@ class AuthorsView {
     const direction = flipped ? -1 : 1;
     const angle = phase < 0.7 ? -2.1 + phase * 0.5 : lerp(-1.75, 0.75, (phase - 0.7) / 0.3);
     const bob = phase > 0.85 ? 1 : 0;
-    A.drawImage(minerSprite(pose.person, flipped), (x - 7) | 0, y - 15 + bob);
+    const grey = this.mine.highlight >= 0 && pose.person !== this.mine.highlight;
+    A.drawImage(minerSprite(pose.person, flipped, grey), (x - 7) | 0, y - 15 + bob);
     const px = x + direction * 3;
     const py = y - 5 + bob;
     for (let q = 0; q < 10; q++) fillRect(A, '#a8743e', px + Math.cos(angle) * q * direction, py + Math.sin(angle) * q, 1, 1);

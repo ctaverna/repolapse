@@ -128,3 +128,17 @@ func cleanText(s string) string {
 		return r
 	}, s))
 }
+
+// Find gives the person that a name belongs to, or -1. The name is matched as the replay does: the
+// whole name of an author as the history spells it, in any case, with no spaces around. Any spelling
+// of the person counts, since the spellings that are joined are one person.
+func (p People) Find(commits []history.Commit, name string) int {
+	want := strings.TrimSpace(name)
+	for i := range commits {
+		a := commits[i].Author
+		if strings.EqualFold(strings.TrimSpace(a), want) || strings.EqualFold(cleanText(a), cleanText(want)) {
+			return p.Of[i]
+		}
+	}
+	return -1
+}

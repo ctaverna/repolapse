@@ -40,20 +40,20 @@ tests in Node.
 - [x] 6. Review point 1
   - Stop: show both views on a small, a medium and a large history, beside the prototype.
 
-- [ ] 7. The controls
-  - [ ] 7.1 Buttons, keys, address, pointer, reduced motion, narrow screens.
-  - [ ] 7.2 `--highlight` in both views.
+- [x] 7. The controls
+  - [x] 7.1 Buttons, keys, address, pointer, reduced motion, narrow screens.
+  - [x] 7.2 `--highlight` in both views.
   - _Requirements: R2.4 to R2.7, R2.10, R4.8, R7.2 to R7.5_
 
-- [ ] 8. Browsers and speed
-  - [ ] 8.1 The test in a browser, in the CI, from disk and with hostile names.
-  - [ ] 8.2 Firefox and Safari by hand; time and size on every history of the gallery.
+- [x] 8. Browsers and speed
+  - [x] 8.1 The test in a browser, in the CI, from disk and with hostile names.
+  - [x] 8.2 Firefox and Safari by hand; time and size on every history of the gallery.
   - _Requirements: R2.2, R2.9, R9.3, R9.6_
 
-- [ ] 9. Documents and release
-  - [ ] 9.1 README, `docs/algorithms.md`, help, licence of the font, the check of the web build.
+- [x] 9. Documents and release
+  - [x] 9.1 README, `docs/algorithms.md`, help, licence of the font, the check of the web build.
   - _Requirements: R1.8, R9.1, R9.2, R9.7_
 
-- [ ] 10. Review point 2
+- [x] 10. Review point 2
   - Stop: show the highlight, the speeds and the page in the three browsers.
   - No commit unless asked.

@@ -24,6 +24,8 @@ body { margin: 0; font: 14px system-ui, sans-serif; background: var(--background
 #stage { position: relative; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border-radius: 8px; background: #05060d; touch-action: pan-y; user-select: none; }
 #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #text { pointer-events: none; }
+#tip { position: absolute; max-width: min(290px, calc(100% - 12px)); box-sizing: border-box; padding: 8px 11px; background: #0c0c1cf0; color: #d5d2ea; border: 1px solid #6d5f8c; border-radius: 4px; font: 12px/1.45 ui-monospace, Menlo, monospace; pointer-events: none; overflow-wrap: anywhere; }
+#tip .heading { color: #fff3d6; font-weight: 700; margin-bottom: 2px; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 button { font: inherit; padding: 5px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--button); color: var(--foreground); cursor: pointer; }
 [hidden] { display: none !important; }
@@ -39,3 +41,10 @@ button { font: inherit; padding: 5px 11px; border: 1px solid var(--border); bord
 #app:fullscreen #stage { width: min(100vw, calc((100vh - 54px) * 16 / 9)); border-radius: 0; }
 #app:fullscreen .bar { width: min(94vw, 1200px); }
 #app:fullscreen #how, #app:fullscreen #extra { display: none; }
+@media (max-width: 560px) {
+  #app { padding: 6px; }
+  .bar { gap: 6px; }
+  button { padding: 4px 8px; font-size: 13px; }
+  #position { order: 9; flex-basis: 100%; }
+  #how, #extra { font-size: 13px; }
+}

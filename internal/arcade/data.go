@@ -2,6 +2,7 @@ package arcade
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ctaverna/repolapse/internal/history"
@@ -9,6 +10,11 @@ import (
 
 // ErrNoCommits is what Build returns for a history with no commit.
 var ErrNoCommits = errors.New("the history has no commit")
+
+// UnknownAuthorError is what Build returns for a highlight that no author has: the message is that of the replay.
+type UnknownAuthorError struct{ Name string }
+
+func (e *UnknownAuthorError) Error() string { return fmt.Sprintf("no author named %q", e.Name) }
 
 // Data is everything the page needs to draw and play a history. It holds
 // plain values only and is written as JSON.
@@ -30,31 +36,56 @@ type Data struct {
 	Counts   []int     `json:"counts"`
 	Captions []Caption `json:"captions"`
 
+	// Highlight is the person who stays in colour, or -1.
+	Highlight int `json:"highlight"`
+
 	Authors   Authors   `json:"authors"`
 	Sediments Sediments `json:"sediments"`
 }
 
+// Options are what the data depends on besides the history.
+type Options struct {
+	// Length is the length of the show at speed 1x.
+	Length Length
+	// Highlight is the name of a person who stays in colour while the others are grey, in both
+	// views. Empty is no highlight.
+	Highlight string
+}
+
 // Build makes the data of a history, with the length that was asked for.
 func Build(h *history.History, name string, length Length) (*Data, error) {
+	return BuildWith(h, name, Options{Length: length})
+}
+
+// BuildWith makes the data of a history.
+func BuildWith(h *history.History, name string, opts Options) (*Data, error) {
 	if len(h.Commits) == 0 {
 		return nil, ErrNoCommits
 	}
+	length := opts.Length
 	tl := Cut(h.Commits)
 	people := NewPeople(h.Commits)
+	highlight := -1
+	if opts.Highlight != "" {
+		if highlight = people.Find(h.Commits, opts.Highlight); highlight < 0 {
+			return nil, &UnknownAuthorError{Name: opts.Highlight}
+		}
+	}
 	d := &Data{
-		Name:     cleanText(name),
-		Commits:  len(h.Commits),
-		First:    tl.First,
-		Size:     tl.Size,
-		Seconds:  length.Resolve(tl.Count, len(h.Commits)),
-		People:   people.Names,
-		Counts:   make([]int, tl.Count),
-		Captions: captionsOf(h, tl, people),
+		Name:      cleanText(name),
+		Commits:   len(h.Commits),
+		First:     tl.First,
+		Size:      tl.Size,
+		Seconds:   length.Resolve(tl.Count, len(h.Commits)),
+		People:    people.Names,
+		Counts:    make([]int, tl.Count),
+		Captions:  captionsOf(h, tl, people),
+		Highlight: highlight,
 	}
 	for _, b := range tl.Of {
 		d.Counts[b]++
 	}
-	d.Authors = buildAuthors(h, tl, people)
+	d.Authors = buildAuthors(h, tl, people, highlight)
 	var groupOf map[string]int
 	d.Sediments, groupOf = buildSediments(h, tl, people)
 	words, stats, vocab := wordsOf(h, tl, people)

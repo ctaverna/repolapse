@@ -107,6 +107,14 @@ const css = (c, alpha = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha}
 const scaleColor = (c, k) => c.map((v) => clamp(v * k, 0, 255));
 const mixColors = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const WHITE = [255, 255, 255];
+// The same brightness, with no colour: for what is not highlighted (R7.2).
+const toGrey = (c) => {
+  const y = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  return [y, y, y];
+};
+// A colour as it shows when one person is highlighted: the person's own, or grey for the others.
+// A negative highlight is no highlight. A person of -1 is nobody in particular, and grey.
+const tint = (highlight, person, color) => (highlight < 0 || person === highlight ? color : toGrey(color));
 
 function hslToRgb(h, s, l) {
   const f = (n) => {
@@ -184,14 +192,14 @@ const MINER = [
 
 const minerSprites = new Map();
 // The miner of a person, facing right, or left when flipped. A person is a number.
-function minerSprite(person, flipped) {
-  const id = person * 2 + (flipped ? 1 : 0);
+function minerSprite(person, flipped, grey = false) {
+  const id = person * 4 + (flipped ? 1 : 0) + (grey ? 2 : 0);
   if (minerSprites.has(id)) return minerSprites.get(id);
   const { canvas, ctx } = makeCanvas(15, 15);
-  const base = personColor(person);
+  const base = grey ? toGrey(personColor(person)) : personColor(person);
   const colors = {
-    h: css(base), H: css(mixColors(base, WHITE, 0.5)), y: '#fffbd0', k: '#171522', s: '#f2bd92', S: '#c98662',
-    w: hash2(person, 5) < 0.5 ? '#e8e2d8' : '#7a4a30', r: css(scaleColor(base, 0.62)), R: css(scaleColor(base, 0.42)), b: '#3d5590',
+    h: css(base), H: css(mixColors(base, WHITE, 0.5)), y: '#fffbd0', k: '#171522', s: grey ? '#b9b9b9' : '#f2bd92', S: grey ? '#8a8a8a' : '#c98662',
+    w: hash2(person, 5) < 0.5 ? '#e8e2d8' : grey ? '#6a6a6a' : '#7a4a30', r: css(scaleColor(base, 0.62)), R: css(scaleColor(base, 0.42)), b: grey ? '#555a66' : '#3d5590',
   };
   const paint = (offsetX, offsetY, colorOf) => {
     MINER.forEach((row, j) => {

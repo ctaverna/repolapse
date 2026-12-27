@@ -4,6 +4,9 @@
 'use strict';
 
 const SPEEDS = [0.5, 1, 2, 4];
+// The words of a person who is not highlighted are grey and this much as bright, so that those of
+// the highlighted person stand out at a glance (R7.2).
+const DIMMED = 0.38;
 const REDRAW_FRAMES = 30; // after a change by hand, the picture is drawn this many frames
 
 // ---- the text ------------------------------------------------------------------------
@@ -100,7 +103,7 @@ function drawCaption(painter, data, view) {
   if (!subject || person < 0 || view.look) return;
   const { width, height } = painter;
   painter.fillRect('rgba(8,8,22,.72)', 0, height - 30 * u, width, 30 * u);
-  painter.fillRect(css(personColor(person)), 0, height - 30 * u, 4 * u, 30 * u);
+  painter.fillRect(css(tint(data.highlight, person, personColor(person))), 0, height - 30 * u, 4 * u, 30 * u);
   painter.setFont(13, 10);
   painter.text(painter.fit(data.people[person] + ': ' + subject, 880 * u), 14 * u, height - 15 * u, 13, '#e9e6ff', 'left', 10);
 }
@@ -170,7 +173,7 @@ function drawKeywords(painter, view, data, camera) {
   const ctx = painter.ctx;
   const used = [];
   const front = view.position * ROWS_PER_INTERVAL;
-  for (const [interval, lane, , text, score] of data.authors.keywords) {
+  for (const [interval, lane, person, text, score] of data.authors.keywords) {
     const depth = (interval + 1.4) * ROWS_PER_INTERVAL;
     if (depth > front - 20) continue;
     const y0 = depth - camera;
@@ -187,8 +190,10 @@ function drawKeywords(painter, view, data, camera) {
     if (y > front - camera - 12) continue;
     used.push([x, y, w]);
     const fade = clamp(age / 34, 0, 1);
-    ctx.globalAlpha = clamp(age * 1.2, 0, 1) * lerp(1, 0.5, fade);
-    painter.text(shown, x * u, (y - Math.max(0, 1 - age) * 5) * u, size, css(mixColors([255, 243, 206], [170, 164, 214], fade)), 'center', 9);
+    const dim = data.highlight >= 0 && person !== data.highlight ? DIMMED : 1;
+    ctx.globalAlpha = clamp(age * 1.2, 0, 1) * lerp(1, 0.5, fade) * dim;
+    const pale = tint(data.highlight, person, [255, 243, 206]);
+    painter.text(shown, x * u, (y - Math.max(0, 1 - age) * 5) * u, size, css(mixColors(pale, tint(data.highlight, person, [170, 164, 214]), fade)), 'center', 9);
     ctx.globalAlpha = 1;
   }
 }
@@ -205,9 +210,11 @@ function drawShaftNames(painter, view, data, camera) {
     const name = mine.nameAt(k, interval);
     if (!name) continue;
     const dominant = view.crew(k)[0];
+    const span = mine.spanAt(k, interval);
     painter.setFont(11, 8.5);
     const width = (mine.slot[k][1] - mine.slot[k][0]) * 1.4 * u;
-    const color = dominant ? css(mixColors(personColor(dominant[0]), WHITE, 0.45)) : '#7f86a0';
+    const grey = mine.highlight >= 0 && !(span && span[2] === mine.highlight);
+    const color = dominant && !grey ? css(mixColors(personColor(dominant[0]), WHITE, 0.45)) : '#7f86a0';
     painter.text(painter.fit(name, width), ((mine.slot[k][0] + mine.slot[k][1]) / 2) * u, y, 11, color, 'center', 8.5);
   }
 }
@@ -269,10 +276,11 @@ function drawWholeSection(painter, view, data) {
     placed.push([x, y, width]);
     painter.setFont(11, 8);
     const name = span[2] >= 0 ? data.people[span[2]] : OTHER_AUTHORS;
-    painter.text(painter.fit(name, width * 1.12 * u), x * u, y * u, 12, '#fff3d6', 'center', 8.5, true);
+    const grey = mine.highlight >= 0 && span[2] !== mine.highlight;
+    painter.text(painter.fit(name, width * 1.12 * u), x * u, y * u, 12, grey ? '#cfcfd6' : '#fff3d6', 'center', 8.5, true);
   }
   const words = [...data.authors.keywords].sort((a, b) => b[4] - a[4]);
-  for (const [interval, lane, , text] of words) {
+  for (const [interval, lane, person, text] of words) {
     const y = v.top + ((interval + 1.4) / mine.intervals) * v.rows;
     const width = mine.slot[lane][1] - mine.slot[lane][0];
     painter.setFont(9.5, 8);
@@ -281,7 +289,7 @@ function drawWholeSection(painter, view, data) {
     const x = (mine.slot[lane][0] + mine.slot[lane][1]) / 2;
     if (interval > position || w < 12 || placed.some((p) => Math.abs(p[1] - y) < 12 && Math.abs(p[0] - x) < ((p[3] || p[2]) + w) / 2 + 3)) continue;
     placed.push([x, y, width, w]);
-    painter.text(shown, x * u, y * u, 9.5, '#cfc8f2', 'center', 8);
+    painter.text(shown, x * u, y * u, 9.5, data.highlight >= 0 && person !== data.highlight ? '#a9a9b6' : '#cfc8f2', 'center', 8);
   }
 }
 
@@ -294,7 +302,7 @@ function drawSedimentsText(painter, view, data) {
   const clock = view.clock;
   drawShaftLabels(painter, sim);
   if (view.intro >= 1 || view.position > 0) drawWalkerNames(painter, view, sim);
-  drawFallingWords(painter, sim, clock);
+  drawFallingWords(painter, view, sim, clock);
   if (view.position < 4) drawTitleCard(painter, data, 190, clamp(4 - view.position, 0, 1));
   else drawDateAndCount(painter, data, view);
   if (view.position >= 4 * (view.intervals / 400) || view.position >= 4) {
@@ -350,14 +358,14 @@ function drawWalkerNames(painter, view, sim) {
     }
     if (w.labelFade <= 0) continue;
     ctx.globalAlpha = w.alpha * w.labelFade * (working(w) ? 1 : 0.5);
-    const color = w.person < 0 ? '#b9b6cc' : css(mixColors(personColor(w.person), WHITE, 0.35));
+    const color = w.person < 0 || view.isGrey(w.person) ? '#b9b6cc' : css(mixColors(personColor(w.person), WHITE, 0.35));
     painter.text(shown, x * u, (WALKWAY - 33 - row * 13) * u, 12, color, 'center', 9);
     ctx.globalAlpha = 1;
   }
 }
 
 // The keywords that are fired with the changes, and fall slowly down the shaft.
-function drawFallingWords(painter, sim, clock) {
+function drawFallingWords(painter, view, sim, clock) {
   const u = painter.scale;
   const ctx = painter.ctx;
   for (const q of sim.words) {
@@ -371,8 +379,10 @@ function drawFallingWords(painter, sim, clock) {
     const y = a < 1
       ? lerp(q.fromY, WALKWAY + 16, a) - (q.kind ? 0 : sim.arcHeight(q.x - q.fromX) * 4 * a * (1 - a))
       : WALKWAY + 16 + ((p - 0.17) / 0.83) * 225;
-    ctx.globalAlpha = clamp((p - 0.1) * 11, 0, 1) * clamp((1 - p) * 1.5, 0, 1) ** 1.3;
-    painter.text(q.text, x * u, y * u, 15, css(mixColors(personColor(q.person), [255, 250, 225], 0.62)), 'center', 9.5);
+    const dim = view.isGrey(q.person) ? DIMMED : 1;
+    ctx.globalAlpha = clamp((p - 0.1) * 11, 0, 1) * clamp((1 - p) * 1.5, 0, 1) ** 1.3 * dim;
+    const base = view.isGrey(q.person) ? toGrey(personColor(q.person)) : personColor(q.person);
+    painter.text(q.text, x * u, y * u, 15, css(mixColors(base, [255, 250, 225], 0.62)), 'center', 9.5);
     ctx.globalAlpha = 1;
   }
 }
@@ -433,6 +443,8 @@ class Page {
     this.view = null;
     this.speed = 1;
     this.stepClock = new StepClock();
+    this.pointer = null; // where the pointer is on the stage, in CSS pixels, or null
+    this.hover = null; // the frame round what is under the pointer, in art pixels
     this.dirty = REDRAW_FRAMES;
     this.last = 0;
     this.visible = true;
@@ -466,8 +478,7 @@ class Page {
     const position = before ? Math.min(before.position, view.intervals - 1) : 0;
     const playing = before ? before.playing : this.startPlaying;
     this.view = view;
-    if (position > 0) view.seek(position);
-    else if (before) view.reset();
+    if (position > 0 || before) view.seek(position);
     if (playing) view.play();
     this.describe();
     this.dirty = REDRAW_FRAMES;
@@ -492,6 +503,47 @@ class Page {
     if (this.light) this.light.frame(this.canvases, lights, camera, ambient, view.clock % 600);
     else drawPlain(this.picture, this.canvases);
     this.drawText();
+    this.updateTip();
+  }
+
+  // The box that tells what is under the pointer: the lines are text, and the box stays in the picture (R2.10).
+  updateTip() {
+    const tip = document.getElementById('tip');
+    const width = this.stage.clientWidth;
+    const found = this.pointer && width ? this.view.describeAt(this.pointer.x / (width / VIEW_WIDTH), this.pointer.y / (width / VIEW_WIDTH)) : null;
+    this.hover = found ? found.frame : null;
+    if (!found) {
+      tip.hidden = true;
+      return;
+    }
+    tip.replaceChildren(
+      ...found.lines.map((line) => {
+        const row = document.createElement('div');
+        row.textContent = line.text;
+        if (line.heading) row.className = 'heading';
+        if (line.color) row.style.color = css(line.color);
+        return row;
+      }),
+    );
+    tip.hidden = false;
+    const height = this.stage.clientHeight;
+    tip.style.left = clamp(this.pointer.x + 14, 4, Math.max(4, width - tip.offsetWidth - 6)) + 'px';
+    tip.style.top = clamp(this.pointer.y + 14, 4, Math.max(4, height - tip.offsetHeight - 6)) + 'px';
+  }
+
+  // Goes to a position, and goes on playing when it was playing.
+  jumpTo(position) {
+    const view = this.view;
+    const was = view.playing;
+    view.seek(position);
+    if (was && !view.done) view.play();
+    this.dirty = REDRAW_FRAMES;
+  }
+
+  // Moves by seconds of the show at speed 1x.
+  skip(seconds) {
+    const view = this.view;
+    this.jumpTo(view.positionAt(view.secondsAt(view.position) + seconds));
   }
 
   drawText() {
@@ -500,6 +552,13 @@ class Page {
     this.text.begin(this.stage.clientWidth);
     if (view.kind === 'sediments') drawSedimentsText(this.text, view, this.data);
     else drawAuthorsText(this.text, view, this.data);
+    if (this.hover) {
+      const ctx = this.text.ctx;
+      const u = this.text.scale;
+      ctx.strokeStyle = 'rgba(255,240,200,.9)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(this.hover.x * u, this.hover.y * u, this.hover.w * u, this.hover.h * u);
+    }
   }
 
   // The texts that go with the view: how to read it, and the numbers of authors.
@@ -543,7 +602,10 @@ class Page {
   // The state, as a plain object, for the tests (R8.5).
   state() {
     const view = this.view;
-    const base = { view: view.kind, steps: view.kind === 'sediments' ? view.sim.steps : view.steps, position: view.position, playing: view.playing, speed: this.speed };
+    const base = {
+      view: view.kind, steps: view.steps, position: view.position, last: view.intervals - 1, playing: view.playing, speed: this.speed,
+      finished: view.finished,
+    };
     if (view.kind === 'sediments') {
       const sim = view.sim;
       const files = [];
@@ -586,9 +648,17 @@ function connectControls(page) {
     page.dirty = REDRAW_FRAMES;
   };
   $('fullscreen').hidden = !document.fullscreenEnabled;
-  $('fullscreen').onclick = () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else $('app').requestFullscreen().catch(() => {});
+  $('fullscreen').onclick = toggleFullScreen;
+  page.stage.onpointermove = (event) => {
+    const box = page.stage.getBoundingClientRect();
+    page.pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
+    page.updateTip();
+    if (!page.view.busy && !page.view.playing) page.dirty = 1;
+  };
+  page.stage.onpointerleave = () => {
+    page.pointer = null;
+    page.updateTip();
+    page.dirty = 1;
   };
   // A click on the whole section goes to that depth.
   page.stage.onpointerup = (event) => {
@@ -600,6 +670,53 @@ function connectControls(page) {
   new IntersectionObserver((entries) => {
     page.visible = entries[0].isIntersecting;
   }).observe(page.stage);
+}
+
+// The keys: space plays and pauses, left and right move one second, Home goes to the start and f is full screen (R2.5).
+function connectKeys(page) {
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const onField = event.target instanceof HTMLInputElement;
+    const onButton = event.target instanceof HTMLButtonElement;
+    let handled = true;
+    if (event.key === ' ' && !onField && !onButton) {
+      if (page.view.playing) page.view.pause();
+      else page.view.play();
+    } else if (event.key === 'ArrowLeft' && !onField) page.skip(-1);
+    else if (event.key === 'ArrowRight' && !onField) page.skip(1);
+    else if (event.key === 'Home' && !onField) page.jumpTo(0);
+    else if ((event.key === 'f' || event.key === 'F') && !onField) toggleFullScreen();
+    else handled = false;
+    if (handled) {
+      event.preventDefault();
+      page.dirty = REDRAW_FRAMES;
+    }
+  });
+}
+
+function toggleFullScreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.getElementById('app').requestFullscreen().catch(() => {});
+}
+
+// The address: #style=authors|sediments, and #t=SECONDS to start there, paused. A value of any other kind is ignored (R2.6).
+function readAddress() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const style = params.get('style');
+  const t = params.get('t');
+  return {
+    style: style === 'authors' || style === 'sediments' ? style : null,
+    seconds: t !== null && /^\d{1,9}(\.\d{1,6})?$/.test(t) ? Number(t) : null,
+  };
+}
+
+function applyAddress(page) {
+  const { style, seconds } = readAddress();
+  if (style && style !== page.view.kind) page.show(style);
+  if (seconds !== null) {
+    page.jumpTo(page.view.positionAt(seconds));
+    page.view.pause();
+  }
 }
 
 // The loop: the time of each frame is paid in steps, and the picture shows the last one.
@@ -632,6 +749,7 @@ function exposeTestInterface(page) {
     state: () => page.state(),
     show: (kind) => page.show(kind),
     seek: (position) => page.view.seek(position),
+    secondsAt: () => page.view.secondsAt(page.view.position),
     play: () => page.view.play(),
     pause: () => page.view.pause(),
     draw: () => page.render(),
@@ -645,7 +763,11 @@ async function start() {
     const page = new Page(data);
     if (document.fonts) await Promise.race([document.fonts.load('16px "Jersey 15"').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
     connectControls(page);
-    page.show(document.getElementById('app').dataset.view === 'sediments' ? 'sediments' : 'authors');
+    connectKeys(page);
+    const { style } = readAddress();
+    page.show(style || (document.getElementById('app').dataset.view === 'sediments' ? 'sediments' : 'authors'));
+    applyAddress(page);
+    window.addEventListener('hashchange', () => applyAddress(page));
     exposeTestInterface(page);
     page.resize();
     startLoop(page);

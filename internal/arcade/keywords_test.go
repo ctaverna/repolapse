@@ -18,7 +18,7 @@ func TestTermsOfSubjects(t *testing.T) {
 		{"Faster hash table resizing (#123)", map[string]float64{
 			"faster": 1, "hash": 1, "table": 1, "resizing": 1,
 			"faster hash": 1.25, "hash table": 1.25, "table resizing": 1.25}},
-		{"fix(parser): handle empty input", map[string]float64{"parser": 2.2, "input": 1}},
+		{"fix(parser): handle empty tokenizer", map[string]float64{"parser": 2.2, "tokenizer": 1}},
 		{"storage: add compaction", map[string]float64{"storage": 2.2, "compaction": 1}},
 		{"storage/engine: stale entries", map[string]float64{"engine": 2.2, "stale": 1, "entries": 1, "stale entries": 1.25}},
 		{"Rename parseHeader helper", nil}, // checked below
@@ -27,8 +27,8 @@ func TestTermsOfSubjects(t *testing.T) {
 		{"initial commit", nil},
 		{"Aggiunta gestione degli errori di rete", map[string]float64{"errori": 1, "rete": 1}},
 		{"Corretto l'ordinamento dell'indice", map[string]float64{"ordinamento": 1, "indice": 1}},
-		{"Release v1.2.3, see https://example.org/path and 0abc123def", map[string]float64{"release": 1}},
-		{"Thanks to Lovelace for the report", map[string]float64{"report": 1}}, // the name of an author is left out
+		{"Release v1.2.3, see https://example.org/path and 0abc123def", nil},
+		{"Thanks to Lovelace for the compaction", map[string]float64{"compaction": 1}}, // the name of an author is left out
 		{"Open main.go and README.md, then config.yml", map[string]float64{"open": 1}},
 		{"update 12 34 5678", map[string]float64{}},
 		{"", nil},
@@ -243,5 +243,110 @@ func TestSedimentKeywordsAreFiredToTheGroupOfTheChanges(t *testing.T) {
 	}
 	if limit := sedimentsPerSecond * d.Seconds; float64(len(d.Sediments.Keywords)) > limit {
 		t.Errorf("%d keywords for %v seconds", len(d.Sediments.Keywords), d.Seconds)
+	}
+}
+
+// The lists have two groups of general words: those that are never used, and general nouns, which are
+// used only in a pair with a word that is not general. The names of features, modules and formats are in neither.
+func TestTheStopListsKeepGeneralWordsOutAndFeaturesIn(t *testing.T) {
+	v := newVocabulary(nil)
+	for _, w := range []string{
+		// adverbs and adjectives
+		"according", "accordingly", "different", "consistent", "usually", "directly", "automatically", "rather", "dead", "broken", "several", "following", "precise",
+		// verbs of commit messages, in their forms
+		"adjust", "adjusted", "adjusts", "adjusting", "modify", "modified", "modifies", "modifications", "replaced", "rewrote", "rewording", "bump",
+		"clarify", "clarified", "clarifications", "resolves", "enhance", "enhanced", "standardizes", "sanitize", "addressed", "simplifications", "backports", "put", "try",
+		// pronouns and prepositions
+		"about", "their", "because", "between",
+		// Italian
+		"rinominato", "semplificato", "generalmente", "diverso",
+	} {
+		if got := v.classify(w); got != never {
+			t.Errorf("%q is a word that is never used, and is %d", w, got)
+		}
+	}
+	for _, w := range []string{
+		"info", "information", "report", "example", "examples", "result", "command", "commands", "section", "requirement", "sentence", "argument", "word", "text", "task", "source",
+		"address", "context", "type", "list", "build", "page", "replace", "checking", "esempio", "risultato", "comandi", "sezione",
+	} {
+		if got := v.classify(w); got != general {
+			t.Errorf("%q is a general noun, used only in a pair, and is %d", w, got)
+		}
+	}
+	for _, w := range []string{
+		"fts5", "wal", "opfs", "btree", "rtree", "json1", "optimizer", "returning", "join", "order", "cluster", "sentinel", "lua", "modules", "streams",
+		"hyperloglog", "quicklist", "ziplist", "rewrite", "aof", "tls", "asciidoctor", "epub", "submodules", "index", "window", "format", "client", "cover",
+		"generated", "recover", "mode", "slow", "free", "object", "objects", "table", "menu", "schema", "isolation", "vacuum", "book", "properties", "wrappers",
+	} {
+		if got := v.classify(w); got != usable {
+			t.Errorf("%q names a feature, a module or a format and is not a word of its own: %d", w, got)
+		}
+	}
+	for w := range v.pairs {
+		if v.stop[w] {
+			t.Errorf("%q is in both groups", w)
+		}
+	}
+}
+
+// Pairs that name a feature are candidates, though one of their words is general; pairs of general
+// words, and pairs with an adverb, an adjective, a pronoun or a verb of commit messages, are not.
+func TestPairsWithAGeneralNounAreCandidates(t *testing.T) {
+	v := newVocabulary(nil)
+	for _, c := range []struct {
+		subject string
+		want    []string
+		not     []string
+	}{
+		{"Add text properties and text objects", []string{"text properties", "text objects"}, []string{"text", "add text"}},
+		{"Fix virtual text, and virtual replace mode", []string{"virtual text", "virtual replace"}, []string{"text", "replace"}},
+		{"Improve spell checking", []string{"spell checking"}, []string{"checking", "improve spell"}},
+		{"Blocking commands, the expire command and the command table", []string{"blocking commands", "expire command", "command table"}, []string{"command", "commands", "command table the"}},
+		{"Add a context menu and text wrappers", []string{"context menu", "text wrappers"}, []string{"context", "add context"}},
+		{"Update the address book and the information schema", []string{"address book", "information schema"}, []string{"address", "information"}},
+		{"Set TRANSACTION ISOLATION and RBU vacuum", []string{"transaction isolation", "rbu vacuum"}, nil},
+		{"Fix the broken build and dead links", nil, []string{"broken build", "dead links", "build", "links", "broken", "dead"}},
+		{"Use a different name, precise about it", nil, []string{"different name", "precise about", "name", "about it"}},
+		{"Bump client and the section about it", []string{"client"}, []string{"bump client", "section about", "section", "about"}},
+		{"The command text, the build report and the list of types", nil, []string{"command text", "build report", "list types", "report", "list"}},
+	} {
+		got := v.termsOf(c.subject)
+		for _, w := range c.want {
+			if got[w] == 0 {
+				t.Errorf("%q: %q is not a candidate: %v", c.subject, w, got)
+			}
+		}
+		for _, w := range c.not {
+			if got[w] != 0 {
+				t.Errorf("%q: %q is a candidate", c.subject, w)
+			}
+		}
+	}
+}
+
+// Subjects like those that gave generic keywords: what is left says what the work was about.
+func TestTermsOfSubjectsWithGeneralWords(t *testing.T) {
+	v := newVocabulary(nil)
+	for _, c := range []struct {
+		subject string
+		want    []string // the words that are kept, single ones
+		not     []string
+	}{
+		{"Adjust the info to be consistent and usually different", nil, []string{"adjust", "info", "consistent", "usually", "different"}},
+		{"Enhance the report of the RETURNING clause", []string{"returning", "clause"}, []string{"enhance", "report"}},
+		{"Clarifications on the quicklist and the ziplist examples", []string{"quicklist", "ziplist"}, []string{"clarifications", "examples"}},
+		{"Aggiunto un esempio per i comandi fts5", []string{"fts5"}, []string{"esempio", "comandi"}},
+	} {
+		got := v.termsOf(c.subject)
+		for _, w := range c.want {
+			if got[w] == 0 {
+				t.Errorf("%q: %q is not a keyword: %v", c.subject, w, got)
+			}
+		}
+		for _, w := range c.not {
+			if got[w] != 0 {
+				t.Errorf("%q: %q is a keyword", c.subject, w)
+			}
+		}
 	}
 }

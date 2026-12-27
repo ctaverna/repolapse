@@ -138,7 +138,7 @@ func TestTheTerminalRefusesTheViewsOfTheArcade(t *testing.T) {
 func TestArcadeDoesNotTakeTheOptionsOfTheTerminal(t *testing.T) {
 	standIn(t, nil)
 	file := pageHistory(t)
-	for _, option := range [][]string{{"--pace", "auto"}, {"--scenery", "none"}, {"--hud", "none"}, {"--fps", "12"}, {"--color", "none"}, {"--plain"}, {"--highlight", "Ada Example"}, {"--size", "720p"}} {
+	for _, option := range [][]string{{"--pace", "auto"}, {"--scenery", "none"}, {"--hud", "none"}, {"--fps", "12"}, {"--color", "none"}, {"--plain"}, {"--size", "720p"}} {
 		code, stdout, _ := runCmd(append([]string{"arcade", file}, option...)...)
 		if code != 2 || stdout != "" {
 			t.Errorf("%v: exit %d, stdout %q", option, code, stdout)
@@ -243,9 +243,36 @@ func TestArcadeHelp(t *testing.T) {
 			t.Errorf("the help lacks %q", want)
 		}
 	}
-	for _, not := range []string{"--pace", "--fps", "--plain", "--highlight"} {
+	for _, want := range []string{"--highlight"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help lacks %q", want)
+		}
+	}
+	for _, not := range []string{"--pace", "--fps", "--plain"} {
 		if strings.Contains(out, not) {
 			t.Errorf("the help holds %q", not)
 		}
+	}
+}
+
+func TestArcadeHighlight(t *testing.T) {
+	standIn(t, nil)
+	file := pageHistory(t)
+	out := filepath.Join(t.TempDir(), "page.html")
+	// Any case, spaces around: the same author as in the replay.
+	for _, name := range []string{"Bo Sample", "bo sample", "  BO SAMPLE "} {
+		if code, _, stderr := runCmd("arcade", "--highlight", name, "-o", out, file); code != 0 {
+			t.Errorf("%q: exit %d: %s", name, code, stderr)
+		}
+	}
+	// An unknown name: exit 1 and the message of the replay, and no file.
+	_ = os.Remove(out)
+	code, stdout, stderr := runCmd("arcade", "--highlight", "Nobody Here", "-o", out, file)
+	_, _, replayErr := runCmd("terminal", "--plain", "--highlight", "Nobody Here", file)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `no author named "Nobody Here"`) || !strings.Contains(replayErr, `no author named "Nobody Here"`) {
+		t.Errorf("exit %d, stderr %q, replay %q", code, stderr, replayErr)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a file was written for an unknown name")
 	}
 }

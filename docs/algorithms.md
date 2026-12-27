@@ -286,6 +286,70 @@ files, the web player, the plain output) sees only the `scene.Scene` interface.
   (`territory.Scenery`: gaps, flash and fade for the treemap; motion, life, flash and fade for
   the petri dish), parsed by the same `scene.ParseList`.
 
+## 10. The arcade (`internal/arcade`, `internal/arcade/page`)
+
+`repolapse arcade` turns a history into one web page. Go decides what needs the whole history and
+writes it as data. The page, in JavaScript, draws and simulates. Nothing here uses a clock or a
+random number without a seed, so the same history and options give the same page, byte for byte.
+
+**Intervals and length.** The history is cut in `round(120 × commits^0.2)` equal slices of calendar
+time, called intervals: at least 240 and at most 660. An interval lasts at least 60 seconds, so a
+history of minutes has fewer. The time of a commit is its committer time, and a commit that goes back
+in time falls in the interval of the one before. The arithmetic on times is unsigned, so the ends of
+the range of `int64` cannot overflow. The length at speed 1x is `--duration`, from 10 to 600 seconds,
+or `auto`: intervals / 8.25 seconds, at most half a second for each commit, at least 10 seconds,
+rounded to a whole second.
+
+**People.** Two spellings of a name that differ only by case, by spaces or by one initial between two
+names are one person, called by the spelling with most commits. Control characters and the marks that
+change the direction of the text are removed from names and subjects.
+
+**Authors view.** A stretch of work of a person is a span, closed by a silence of
+`max(14, intervals/22)` intervals. Spans go from the largest, by `commits^0.8 × sqrt(length)`, each in
+the first free lane counted from the centre, with 5 intervals free between two spans in a lane.
+There are at most 13 lanes of people, and one lane for the commits of the others. With 13 people or
+fewer, each has a lane of their own. A dig stops when a lane has no commit for more than 14 days or 10
+intervals: the shaft is closed three intervals after the last commit and opens again one interval
+before the next. Two lanes are joined by a tunnel when their people change the same file in the same
+or the next interval, at least three files in 9 intervals; a commit that changes more than 25 files
+joins nothing. The crystals are the changes, in the colour of the type of file: code, tests,
+documents, configuration, images and binaries. The width of a shaft is `ladder + c × sqrt(commits
+nearby)`, with one `c` for the whole picture, the largest that fits.
+
+**Sediments view.** The files are put in 14 groups of folders with the plan of the city (section 2).
+When there are more than 2,600 files at one time, one block stands for `ceil(peak / 2600)` files, and
+a file is kept when its FNV-1a hash is a multiple of that number. Of the changes of an interval, only
+the last of each file is kept. An interval with changes lasts `1 + 0.3 × log2(1 + changes/2)`, one with
+commits and no change 0.5, and the intervals with no commit share a small part, at most 30% of the
+whole. The people go to the folder they work on most, the cannons fire one folder at a time, in three
+ways (straight down, flat to the next shaft, or in an arc), and when the shots are late the history
+slows, by at most 10% of its length, until they catch up.
+
+**Keywords.** A subject is cleaned (addresses, numbers of issues, merges, reverts), its prefix counts
+more, and the rest gives words and pairs. For a person and a stretch of work, a word scores
+`weight^0.8 × (ln(commits / commits with the word) + 0.6)`, less when one commit only has it or the
+person had it just before. A word is not taken again at once. Names of authors,
+numbers, hashes, addresses and file names are left out. So are general words, in one list for English
+and one for Italian (`stopwords_en.txt`, `stopwords_it.txt`), in two groups: words that are never used
+(adverbs, adjectives, pronouns, verbs of commit messages in all their forms) and general nouns
+(`command`, `text`, `information`), which are not used alone but may be part of a pair with a word that
+is not general (`expire command`, `text properties`). A pair of two general nouns, and a pair with a
+word of the first group, are left out. A shaft holds at most 4 keywords
+and all the shafts 14 in any 40 intervals; the sediments view fires about 1.7 for each second.
+
+**The highlight.** `--highlight NAME` keeps one person in colour and turns the others grey, with the
+same brightness. The person always has a shaft: their spans are placed before the others, and the
+others go round them. They always have a place on the walkway while they work. The commits, the
+blocks, the keywords and the length do not change.
+
+**The page.** The world advances in steps of 1/60 of a second, whatever the rate of the screen. The
+time of each frame, times the speed, is paid in whole steps, at most eight in a frame, so a stall does
+not skip a step. Speed changes how many steps are made, not the steps. The particles use a generator
+with a seed, which starts again after each jump. A jump goes to a place from the start and gives the
+state that playing would give, except for the order of the blocks. The page is one file: the data is
+JSON in gzip in base64, in an element that is not run, and a content security policy lets in only its
+one script and its one style, by their hashes, and the font, as data.
+
 ## Known limits
 
 - All file changes are held in memory. This is fine for histories like Go's (about 70,000 commits

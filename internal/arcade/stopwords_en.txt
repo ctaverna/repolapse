@@ -1,7 +1,15 @@
 # Words that are left out of the keywords: English.
-# One list of general words and one of the words of commit messages. Words are in lower case,
-# separated by spaces or lines; a line that starts with # is a comment.
+#
+# There are two groups. The lines below "# group: never" (the first group, which holds everything
+# up to "# group: pairs") are words that are never used: pronouns, adverbs, adjectives, verbs of
+# commit messages in all their forms, months and days. A pair of words that holds one of them is
+# left out too ("broken build", "Bump client", "section about").
+# The lines below "# group: pairs" are general nouns. They are not used alone, but a pair that holds
+# one of them and a word that is not general is used ("text properties", "expire command",
+# "context menu"). A pair of two general words is left out.
+# Words are in lower case, separated by spaces or lines; a line that starts with # is a comment.
 
+# group: never
 # General words.
 the of to and in on for with from by as at is are be been was were it its this that these those
 an or not no if into when while so than then now also some more only all any both each other
@@ -14,15 +22,15 @@ continued provide potential uses avoids prevents help post line aspects secondar
 
 # Words of commit messages: what was done, and the usual parts of a message.
 add adds added adding update updates updated updating fix fixes fixed fixing bugfix bugfixing
-remove removes removed removing change changes changed merge merged merges branch branches pull
-request commit commits revert reverts reverted improve improved improves improvement refactor
+remove removes removed removing change changes changed merged
+revert reverts reverted improve improved improves improvement refactor
 refactored refactoring implement implemented implements rename renamed renaming move moved moves
-clean cleanup minor typo typos wip initial create created creating delete deleted misc test tests
-testing feat docs doc chore document documented documentation support avoid allow allows ensure
-handle prevent better correct corrected corrects bug bugs issue issues work works working error
-errors comment comments version code message messages warning warnings simplify small tweak
-tweaks check checks return returns call calls function functions show shows restore bring point
-points main master origin file files step group groups side variants grammatical grammar
+clean cleanup minor typo typos wip initial create created creating delete deleted misc
+feat chore documented support avoid allow allows ensure
+handle prevent better correct corrected corrects work works working
+simplify small tweak
+tweaks check checks return returns call calls show shows restore bring
+points main master origin step group groups variants grammatical grammar
 authored signed squashed cherry pick unknown empty trunk ticket checkin
 
 # Addresses and parts of them.
@@ -31,3 +39,85 @@ https http www com
 # Months and days.
 january february march april may june july august september october november december
 monday tuesday wednesday thursday friday saturday sunday today yesterday
+
+# More general words: verbs of commit messages in all their forms, adverbs, adjectives, pronouns
+# and nouns that say nothing of what the work was about.
+able about above accidentally according accordingly actual actually adapt adapted adapting adapts
+addition additional additionally additions addressed addressing addresss adjust adjusted
+adjusting adjustment adjustments adjusts again against allow allowed allowing allows almost already
+alternatively although always another answer answers anymore anything anyway apart apparently
+applied applies apply applying aren't automatically available avoid avoided
+avoiding avoids away back backport backported backporting backports bad basic basically because
+below best better between big bigger both broken builded building builds bump bumped bumping
+bumps call called calling calls cannot cause caused causes causing certain change changes
+check checked checks clarification clarifications clarified clarifies clarify clarifying
+cleanup cleanups clear closing common complete completed completely completes
+completing conform conformed conforming conforms consistency consistent consistently correct
+correctly could couldn't current currently dead depend depended depending depends describe described
+describes describing difference differences different differently directly disable
+disabled disables disabling display displayed displaying displays during each early easy edit edited
+editing edits either elsewhere enable enabled enables enabling enhance enhanced enhancement
+enhancements enhances enhancing ensure ensured ensures ensuring entire especially even eventually
+ever every everyone everything everywhere exactly exclude excluded excludes
+excluding explain explained explaining explains explicitly expose exposed exposes exposing extra
+final finally finish finished finishing finishs first fix fixes follow followed following follows
+forward gave general generally give gived given gives giving good hadn't happen happened happening
+happens harmless hasn't haven't he her here his hopefully however i'll i'm i've idea ignore ignored
+ignores ignoring immediately implicitly improperly improvement improvements include included
+includes including incorrectly indefinitely indicate indicated indicates indicating
+instead introduce introduced introduces introducing invalid isn't it's keep
+keeped keeping keeps kept large larger last late lead leaded leading leads least leave leaved leaves
+leaving led less let's longer look looked looking looks made main mainly major make maked
+makes making many maybe mean meaned meaning means meant mention mentioned mentioning mentions might
+minor missing mistakenly modification modifications modified modifies modify modifying most mostly
+much must necessary need needed needing needs neither never new newly next nice note noted
+nothing noting nowhere obvious obviously often old only onto other otherwise our own
+particularly perhaps pick picking picks polish polished polishing polishs
+possible possibly potentially prevent prevented preventing prevents previous previously print
+printed printing prints probably problem problems proper properly provide provided provides
+providing pulled pulling pulls push pushed pushing pushs put puting puts question questions
+quite rather real really reason reasons recent recently redundant refer reference referenced
+references referencing referred referring refers reformat reformated reformating reformats reinstate
+reinstated reinstates reinstating reintroduce reintroduced reintroduces reintroducing related relied
+relies rely relying remaining removal removals reorder reordered reordering reorders reorganize
+reorganized reorganizes reorganizing rephrase rephrased rephrases rephrasing replaced
+replacement replacements replaces replacing require required  
+requires requiring resolution resolve resolved resolves resolving restore restored restores
+restoring restructure restructured restructures restructuring reuse reused reuses
+reusing revisit revisited revisiting revisits reword reworded rewording rewords rework reworked
+reworking reworks rewrited rewritten rewrote rid ridded ridding rids right same sanitize sanitized
+sanitizes sanitizing second seem seemed seeming seems several
+shall she shorter should shouldn't show showed showing shows silently similar similarly simple
+simplification simplifications simplified simplifies simplify simplifying simply since skip skipped
+skipping skips slightly small smaller somehow someone something sometimes somewhat somewhere
+specific standardise standardised standardises standardising standardization standardize
+standardized standardizes standardizing stay stayed staying stays such sure take taked taken
+takes taking temporarily that's their them there there's therefore they they're
+third though through tidied tidies tidy tidying together took totally touch touched
+touching touchs tried tries try trying tweak tweaked tweaking tweaks unable unless unnecessarily
+unnecessary until unused update updates upon us useful useless usually valid various verified
+verifies verify verifying wait waited waiting waits want wanted wanting wants wasn't we
+we're we've weren't what's whenever where whether which while whole whom whose within won't
+worse would wouldn't writing wrong you you're you've your
+# Words of the files and folders of every project.
+addressed addressing touches
+# More words that say nothing of what the work was about.
+seen fail fails failed failing failure failures single quick
+mandatory understanding
+suggest suggests suggested suggestion suggestions precise expand expands expanded expanding cleaning structural interesting
+# Words of commit messages that name things of the version control, and are never used.
+test tests testing code error errors warning warnings bug bugs issue issues message messages comment
+comments commit commits branch branches merge merges pull request requests docs doc documentation
+document documents
+
+# group: pairs
+# General nouns, used only in a pair with a word that is not general.
+action actions address addresses area areas argument arguments bottom bracket brackets build case
+cases caution checking command commands context deps detail details directories directory example
+examples figures file files flag flags function functionality functions info information input
+inputs item items kind kinds label labels level lib libs link links list lists name names notes
+number numbers option options outline output outputs page pages part parts patch patches period
+phrase phrases piece pieces place point proposal quote quotes readme release releases replace report
+reports rest result results section sections sentence sentences side size sizes source sources src
+statement statements status stuff task tasks text thing things time times todo tool tools top type
+types value values version versions way ways word words requirement requirements

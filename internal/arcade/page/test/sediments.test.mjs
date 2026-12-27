@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load, makeData, finalFiles, snapshot } from './load.mjs';
 
-const { SedimentsView, SedimentSim, StepClock, constants } = load();
+const { SedimentsView, SedimentSim, AuthorsView, StepClock, constants, tint, toGrey } = load();
 const { SHOT_DOWN, SHOT_FLAT, SHOT_ARC, WALKER_SPEED, VIEW_WIDTH, STEPS_PER_SECOND } = constants;
 
 // Plays a view to its end and then until nothing flies and nothing waits. Gives the steps made.
@@ -236,4 +236,106 @@ test('a history with no file, and one file, run to the end', () => {
     const steps = playToTheEnd(view);
     assert.ok(view.finished, `no end after ${steps} steps`);
   }
+});
+
+// What a jump must leave, whatever was played before: the files with their shaft and heat, the layout and the people.
+function placeState(sim) {
+  const files = [];
+  for (let i = 0; i < sim.pathCount; i++) if (sim.alive[i]) files.push([i, sim.groupOf[i], Math.round(sim.heat(i) * 1000)]);
+  const shafts = [...Array(sim.groupCount).keys()].map((g) => [g, sim.targetWidth[g] ? sim.targetX[g] : 0, sim.targetWidth[g], sim.blocksIn(g)]);
+  const walkers = [...sim.walkers.values()].map((w) => [w.person, Math.round(w.x)]).sort((a, b) => a[0] - b[0]);
+  return JSON.stringify({ interval: sim.interval, files, shafts, size: sim.blockSize, walkers, pending: sim.pending.reduce((a, b) => a + b, 0) });
+}
+
+test('a jump gives the same state for the same place, whatever was played before', () => {
+  const data = makeData({ intervals: 160, groups: 6, filesPerGroup: 50, people: 9, perInterval: 10 });
+  const place = 97.4;
+  const fresh = new SedimentsView(data);
+  fresh.seek(place);
+  const want = placeState(fresh.sim);
+  const histories = {
+    'played to 60': (v) => { v.play(); while (v.position < 60) v.step(); },
+    'played to the end': (v) => { v.play(); while (!v.done) v.step(); },
+    'jumped far ahead': (v) => v.seek(150),
+    'jumped back and forth': (v) => { v.seek(30); v.seek(140); v.seek(5); },
+    'played past, paused in a flight': (v) => { v.play(); while (v.position < 99) v.step(); v.pause(); },
+  };
+  for (const [what, before] of Object.entries(histories)) {
+    const view = new SedimentsView(data);
+    before(view);
+    view.seek(place);
+    assert.equal(placeState(view.sim), want, what);
+    assert.equal(view.position, place);
+    assert.equal(view.playing, false);
+  }
+  // The same through the address and Home: a position in seconds, and the start.
+  const view = new SedimentsView(data);
+  view.play();
+  while (view.position < 80) view.step();
+  view.seek(view.positionAt(view.secondsAt(place)));
+  assert.equal(placeState(view.sim), want);
+  assert.ok(Math.abs(view.secondsAt(view.positionAt(12.5)) - 12.5) < 1e-9);
+  view.seek(0);
+  const home = new SedimentsView(data);
+  home.seek(0);
+  assert.equal(placeState(view.sim), placeState(home.sim));
+});
+
+test('the authors view: a jump leaves the same state whatever was played before', () => {
+  const data = makeData({ intervals: 100, people: 4 });
+  const state = (v) => JSON.stringify([v.position, Math.round(v.camera * 1000), v.look, v.overview, v.overviewGoal, v.intro, v.particles.length, v.playing]);
+  const fresh = new AuthorsView(data);
+  fresh.seek(42.5);
+  for (const before of [(v) => { v.play(); for (let i = 0; i < 60 * 14; i++) v.step(); }, (v) => v.seek(90), (v) => { v.seek(99); v.toggleOverview(); for (let i = 0; i < 300; i++) v.step(); }]) {
+    const view = new AuthorsView(data);
+    before(view);
+    view.seek(42.5);
+    assert.equal(state(view), state(fresh));
+  }
+  assert.ok(Math.abs(fresh.secondsAt(fresh.positionAt(7)) - 7) < 1e-9);
+});
+
+test('the highlighted person always has a place on the walkway while they work', () => {
+  const data = makeData({ intervals: 150, groups: 6, filesPerGroup: 40, people: 12, perInterval: 14, highlight: 11, rarePerson: 11 });
+  const view = new SedimentsView(data);
+  view.play();
+  let worked = 0;
+  while (!view.done) {
+    const before = view.sim.interval;
+    view.step();
+    const after = view.sim.interval;
+    for (let b = before + 1; b <= after; b++) {
+      if (data.sediments.changes[b].some((v, i) => i % 2 === 1 && v === 11 && data.sediments.changes[b][i - 1] >= 0)) {
+        worked++;
+        assert.ok(view.sim.walkers.has(11), `person 11 works in interval ${b} and has no place`);
+      }
+    }
+  }
+  assert.ok(worked >= 3, 'the highlighted person did not work');
+  // The others are never more than six, and the grey miner, but the highlighted person may be the seventh.
+  assert.ok(view.sim.walkers.size <= 8);
+  // Without the highlight the same person may be left to the grey miner.
+  const plain = new SedimentsView(makeData({ intervals: 150, groups: 6, filesPerGroup: 40, people: 12, perInterval: 14, highlight: -1, rarePerson: 11 }));
+  plain.play();
+  let missing = 0;
+  while (!plain.done) {
+    plain.step();
+    if (plain.sim.interval >= 0 && plain.sim.walkers.size >= 6 && !plain.sim.walkers.has(11)) missing++;
+  }
+  assert.ok(missing > 0, 'the test does not show a person left out without the highlight');
+});
+
+test('the highlight keeps one person in colour and turns the others grey, with the same brightness', () => {
+  const view = new SedimentsView(makeData({ highlight: 1 }));
+  assert.equal(view.isGrey(1), false);
+  assert.equal(view.isGrey(0), true);
+  assert.equal(view.isGrey(-1), true);
+  assert.equal(new SedimentsView(makeData({})).isGrey(0), false);
+  const colour = [255, 90, 78];
+  assert.deepEqual([...tint(1, 1, colour)], colour);
+  const grey = tint(1, 0, colour);
+  assert.ok(grey[0] === grey[1] && grey[1] === grey[2]);
+  assert.ok(Math.abs(grey[0] - (0.3 * 255 + 0.59 * 90 + 0.11 * 78)) < 1e-9);
+  assert.deepEqual([...tint(-1, 0, colour)], colour);
+  assert.ok(toGrey([10, 10, 10]).every((v) => Math.abs(v - 10) < 1e-9));
 });

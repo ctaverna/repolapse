@@ -95,7 +95,7 @@ const (
 )
 
 // fileExtensions are the endings that make a word a name of a file.
-const fileExtensions = "md|txt|rst|html|htm|css|scss|js|jsx|mjs|ts|tsx|json|yml|yaml|toml|xml|c|h|cc|cpp|hpp|cs|go|rs|rb|py|pl|pm|php|java|kt|swift|" +
+const fileExtensions = "md|txt|rst|html|htm|css|scss|js|jsx|mjs|ts|tsx|json|yml|yaml|toml|xml|c|h|cc|cpp|hpp|cs|go|rs|rb|py|pl|pm|php|java|asc|adoc|xhtml|erb|gemspec|kt|swift|" +
 	"sh|bat|ps1|sql|tcl|lua|lock|mod|sum|ini|cfg|conf|csv|tsv|pdf|png|jpg|jpeg|gif|svg|docx|xlsx|pptx|zip|gz|tar"
 
 var (
@@ -113,7 +113,8 @@ var (
 
 // vocabulary knows which words are left out, and keeps the spellings of each word.
 type vocabulary struct {
-	stop  map[string]bool
+	stop  map[string]bool // never used, nor in a pair
+	pairs map[string]bool // general nouns: used only in a pair with a word that is not general
 	names map[string]bool
 	forms map[string]*spellings
 }
@@ -126,14 +127,21 @@ type spellings struct {
 }
 
 func newVocabulary(authors []string) *vocabulary {
-	v := &vocabulary{stop: map[string]bool{}, names: map[string]bool{}, forms: map[string]*spellings{}}
+	v := &vocabulary{stop: map[string]bool{}, pairs: map[string]bool{}, names: map[string]bool{}, forms: map[string]*spellings{}}
 	for _, list := range []string{stopwordsEnglish, stopwordsItalian} {
+		group := v.stop // the lists start with the words that are never used
 		for _, line := range strings.Split(list, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "#") {
-				continue
-			}
-			for _, w := range strings.Fields(line) {
-				v.stop[w] = true
+			line = strings.TrimSpace(line)
+			switch {
+			case line == "# group: never":
+				group = v.stop
+			case line == "# group: pairs":
+				group = v.pairs
+			case strings.HasPrefix(line, "#"):
+			default:
+				for _, w := range strings.Fields(line) {
+					group[w] = true
+				}
 			}
 		}
 	}
@@ -179,16 +187,33 @@ func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode
 // isAlnum is a letter or a digit: a word character that is not the underscore.
 func isAlnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// good tells whether a word can be a keyword: not a common word, not part of a
-// name of an author, not a number, a hash, an address or a file name, and not too short or long.
-func (v *vocabulary) good(w string) bool {
+// What a word can be in a keyword.
+const (
+	never   = iota // nothing: a general word, a name of an author, a number, a hash, an address, a file name
+	general        // a general noun: only with a word that is not general, in a pair
+	usable         // a word of its own
+)
+
+// classify says what a word can be: not a common word, not part of a name of an author, not a
+// number, a hash, an address or a file name, and not too short or long. A general noun
+// is used only in a pair.
+func (v *vocabulary) classify(w string) int {
 	l := strings.ToLower(w)
 	n := utf8.RuneCountInString(l)
 	if v.stop[l] || v.names[l] || n <= 2 || n > maxWordRunes || notWord.MatchString(l) || notName.MatchString(l) {
-		return false
+		return never
 	}
-	return strings.IndexFunc(l, unicode.IsLetter) >= 0
+	if strings.IndexFunc(l, unicode.IsLetter) < 0 {
+		return never
+	}
+	if v.pairs[l] {
+		return general
+	}
+	return usable
 }
+
+// good tells whether a word can be a keyword of its own.
+func (v *vocabulary) good(w string) bool { return v.classify(w) == usable }
 
 // termsOf finds the words and the pairs of words of a subject, as written, with
 // the weight each has there: the area of a prefix counts most, then words with capitals or hyphens, then pairs.
@@ -230,6 +255,7 @@ func (v *vocabulary) termsOf(subject string) map[string]float64 {
 func (v *vocabulary) tokens(text string, terms map[string]float64) {
 	runes := []rune(text)
 	prev := ""
+	prevClass := never
 	prevEnd := -1
 	for i := 0; i < len(runes); {
 		if !isAlnum(runes[i]) {
@@ -246,23 +272,28 @@ func (v *vocabulary) tokens(text string, terms map[string]float64) {
 		word := string(runes[i:j])
 		start := i
 		i = j
-		if !v.good(word) {
+		class := v.classify(word)
+		if class == never {
 			prev = ""
 			continue
 		}
 		lower := strings.ToLower(word)
-		v.see(lower, word)
-		weight := plainWeight
-		if tail := word[utf8.RuneLen(runes[start]):]; tail != strings.ToLower(tail) || strings.Contains(word, "-") {
-			weight = camelWeight
+		if class == usable {
+			v.see(lower, word)
+			weight := plainWeight
+			if tail := word[utf8.RuneLen(runes[start]):]; tail != strings.ToLower(tail) || strings.Contains(word, "-") {
+				weight = camelWeight
+			}
+			terms[lower] = max(terms[lower], weight)
 		}
-		terms[lower] = max(terms[lower], weight)
-		if prev != "" && start-prevEnd <= 1 && utf8.RuneCountInString(prev)+utf8.RuneCountInString(word) <= maxPairRunes {
+		// A pair has at least one word that is not general: two general nouns say nothing.
+		if prev != "" && (class == usable || prevClass == usable) && start-prevEnd <= 1 &&
+			utf8.RuneCountInString(prev)+utf8.RuneCountInString(word) <= maxPairRunes {
 			pair := strings.ToLower(prev + " " + word)
 			v.see(pair, prev+" "+word)
 			terms[pair] = max(terms[pair], pairWeight)
 		}
-		prev, prevEnd = word, j
+		prev, prevClass, prevEnd = word, class, j
 	}
 }
 

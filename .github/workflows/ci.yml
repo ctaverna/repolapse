@@ -65,6 +65,10 @@ jobs:
           node web/test/e2e.mjs dist-web small.json.gz
         env:
           CGO_ENABLED: "0"
+      - name: Test the arcade page, in a browser
+        run: node internal/arcade/page/test/e2e.mjs small.json.gz
+        env:
+          CGO_ENABLED: "0"
 
   lint:
     runs-on: ubuntu-latest

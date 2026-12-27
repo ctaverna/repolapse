@@ -100,13 +100,13 @@ type span struct {
 }
 
 // buildAuthors makes the data of the authors view.
-func buildAuthors(h *history.History, tl Timeline, people People) Authors {
+func buildAuthors(h *history.History, tl Timeline, people People, highlight int) Authors {
 	n := tl.Count
 	perPerson := commitsByPerson(people, tl)
 	spans := stretchesOfWork(perPerson, n, len(people.Names) <= maxLanes)
 	laneCount := min(len(people.Names), maxLanes)
 	hasOthers := len(people.Names) > maxLanes
-	placeSpans(spans, laneCount, n, !hasOthers)
+	placeSpans(spans, laneCount, n, !hasOthers, highlight)
 
 	// The lanes that hold a span, in order, and the shaft of the other authors
 	// last, when some commit has no shaft: a lane with nothing in it is not made.
@@ -274,12 +274,18 @@ func stretchesOfWork(per []map[int]int, n int, own bool) []*span {
 // intervals free between two of them in a lane; a person goes back to their
 // first lane when it is free. When there are lanes for all the people, each
 // person has a lane of their own for the whole history.
-func placeSpans(spans []*span, lanes, n int, own bool) {
+//
+// The highlighted person has a shaft whenever they work, also when others would have come first:
+// their stretches are placed before the others, and the others go round them.
+func placeSpans(spans []*span, lanes, n int, own bool, highlight int) {
+	if highlight >= 0 && !own {
+		sort.SliceStable(spans, func(i, j int) bool { return spans[i].person == highlight && spans[j].person != highlight })
+	}
 	order := centreOut(lanes)
 	taken := make([][]*span, lanes)
 	home := map[int]int{}
 	for i, s := range spans {
-		if s.commits < smallSpan && !own {
+		if s.commits < smallSpan && !own && s.person != highlight {
 			continue // its commits go to the other authors
 		}
 		s.from, s.to = shaftOf(s, n)
