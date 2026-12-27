@@ -17,6 +17,14 @@ const CACHED_CHUNKS = 40;
 const WOOD = ['#2a1a16', '#4e3020', '#7a4e2c', '#a8743e'];
 const MONTH_MARKS_UNDER = 9e7; // seconds: a history shorter than about three years is marked by months
 
+// Where the top of the mine is, on the picture, while the camera goes from the dig to the whole section. It follows
+// the scale, so that a depth that is in view at both ends stays in view on the way: with a curve of its own, the camera
+// would leave a deep mine and show nothing for a moment.
+function zoomTop(from, to, scale, fullScale, grow) {
+  if (Math.abs(1 - fullScale) < 1e-6) return lerp(from, to, grow);
+  return lerp(from, to, (1 - scale) / (1 - fullScale));
+}
+
 // ---- the mine: the rock and what is in it ------------------------------------------
 
 class Mine {
@@ -1016,7 +1024,7 @@ class AuthorsView {
       const grow = ease(clamp(this.overview / 0.7, 0, 1));
       const fullScale = v.rows / mine.height;
       const scale = Math.exp(Math.log(fullScale) * grow);
-      const top = lerp(-cm, v.top, grow ** 0.6);
+      const top = zoomTop(-cm, v.top, scale, fullScale, grow);
       ambient = clamp(this.overview / 0.6, 0, 1);
       this.geometry = { top: v.top, scale: fullScale };
       if (this.overview < 1) {

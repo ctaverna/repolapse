@@ -56,7 +56,7 @@ Rules that the tests rely on:
   "Fix", "Keep"); the rest says why.
 - Describe in the pull request what you tried and on what repository. A picture helps for a
   change in how the city looks.
-- If behaviour changes, change `docs/algorithms.md` and the README in the same pull request.
+- If behaviour changes, change the README and the pages in `docs/` in the same pull request.
 
 Releases are made by the maintainer; see `docs/releasing.md`.
 

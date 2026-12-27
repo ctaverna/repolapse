@@ -8,5 +8,5 @@
 
 - [ ] `go build ./...`, `go vet ./...`, `gofmt -l .` and `go test ./...` pass
 - [ ] `golangci-lint run ./...` passes
-- [ ] The README and `docs/algorithms.md` say what the program now does
+- [ ] The README and the pages in `docs/` say what the program now does
 - [ ] Text from a repository still goes through `skyline.Clean` before it reaches a terminal

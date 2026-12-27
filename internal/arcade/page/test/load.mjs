@@ -30,6 +30,7 @@ export function load() {
     AuthorsView: get('AuthorsView'),
     tint: get('tint'),
     toGrey: get('toGrey'),
+    zoomTop: get('zoomTop'),
     StepClock: get('StepClock'),
     chooseKeywords: get('chooseKeywords'),
     settings: get('({ defaultsOf, readSettings, writeSettings, sameSettings, authorChoices, PANEL_NAMES, SCENERY_NAMES, PART_NAMES, SPEED_CHOICES, LENGTH_CHOICES })'),
