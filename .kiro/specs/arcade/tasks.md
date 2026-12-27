@@ -5,39 +5,39 @@ does not settle, and before any commit, push or tag. After each task run `go bui
 `go vet ./...`, `gofmt -l .`, `golangci-lint run ./...` and `go test ./...`, and from task 4 also the
 tests in Node.
 
-- [ ] 1. The base of the data
-  - [ ] 1.1 `internal/arcade`: intervals, length, people, types of file.
-  - [ ] 1.2 Tests: the table of `design.md`, times that go back, extreme times, one commit, the spellings that
+- [x] 1. The base of the data
+  - [x] 1.1 `internal/arcade`: intervals, length, people, types of file.
+  - [x] 1.2 Tests: the table of `design.md`, times that go back, extreme times, one commit, the spellings that
         are joined and those that are not.
   - _Requirements: R3, R4.4, R7.1_
 
-- [ ] 2. The data of the two views
-  - [ ] 2.1 Authors: spans, lanes, pauses, tunnels, the highlighted person.
-  - [ ] 2.2 Sediments: groups, sampling, changes of each interval.
-  - [ ] 2.3 Tests: no two people in a lane at one time, every commit counted once, the files at the end
+- [x] 2. The data of the two views
+  - [x] 2.1 Authors: spans, lanes, pauses, tunnels, the highlighted person.
+  - [x] 2.2 Sediments: groups, sampling, changes of each interval.
+  - [x] 2.3 Tests: no two people in a lane at one time, every commit counted once, the files at the end
             equal to those of the history, a golden file, a fuzz test.
   - _Requirements: R4.1 to R4.3, R4.7, R5.1, R5.2, R7.3_
 
-- [ ] 3. Keywords
-  - [ ] 3.1 The lists of words, the score, the limits for each view.
-  - [ ] 3.2 Tests: a table of subjects in English and Italian, the limits, no subjects.
+- [x] 3. Keywords
+  - [x] 3.1 The lists of words, the score, the limits for each view.
+  - [x] 3.2 Tests: a table of subjects in English and Italian, the limits, no subjects.
   - _Requirements: R4.5, R5.8, R6_
 
-- [ ] 4. The page and the simulation
-  - [ ] 4.1 The page: template, policy, font, data. The scripts, from those of the prototype, with
+- [x] 4. The page and the simulation
+  - [x] 4.1 The page: template, policy, font, data. The scripts, from those of the prototype, with
         readable names, and comments and texts in English.
-  - [ ] 4.2 Fixed steps, seeded generator, the interface of R8.5.
-  - [ ] 4.3 The simulation of the sediments apart from its drawing; tests in Node.
+  - [x] 4.2 Fixed steps, seeded generator, the interface of R8.5.
+  - [x] 4.3 The simulation of the sediments apart from its drawing; tests in Node.
   - _Requirements: R2.1 to R2.3, R2.8, R2.9, R5.3 to R5.9, R8,
     R9.5_
 
-- [ ] 5. The command
-  - [ ] 5.1 Flags, output file, temporary page, browser on the three systems, help.
-  - [ ] 5.2 Tests with a stand-in browser: options, exit codes, clean up, an existing file kept after an
+- [x] 5. The command
+  - [x] 5.1 Flags, output file, temporary page, browser on the three systems, help.
+  - [x] 5.2 Tests with a stand-in browser: options, exit codes, clean up, an existing file kept after an
             error.
   - _Requirements: R1_
 
-- [ ] 6. Review point 1
+- [x] 6. Review point 1
   - Stop: show both views on a small, a medium and a large history, beside the prototype.
 
 - [ ] 7. The controls

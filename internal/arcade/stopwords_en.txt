@@ -1,0 +1,33 @@
+# Words that are left out of the keywords: English.
+# One list of general words and one of the words of commit messages. Words are in lower case,
+# separated by spaces or lines; a line that starts with # is a comment.
+
+# General words.
+the of to and in on for with from by as at is are be been was were it its this that these those
+an or not no if into when while so than then now also some more only all any both each other
+new old use used using via per out up off over after before without don't doesn't can can't cannot
+should may must will just too very make makes made get gets set sets first second last one two
+three five done closed next same own what which who how where why has have had does do did let
+lets see again still instead always never bit few there since here got fails thanks being
+necessary finally little latest including original easier much under missing defined modified
+continued provide potential uses avoids prevents help post line aspects secondary
+
+# Words of commit messages: what was done, and the usual parts of a message.
+add adds added adding update updates updated updating fix fixes fixed fixing bugfix bugfixing
+remove removes removed removing change changes changed merge merged merges branch branches pull
+request commit commits revert reverts reverted improve improved improves improvement refactor
+refactored refactoring implement implemented implements rename renamed renaming move moved moves
+clean cleanup minor typo typos wip initial create created creating delete deleted misc test tests
+testing feat docs doc chore document documented documentation support avoid allow allows ensure
+handle prevent better correct corrected corrects bug bugs issue issues work works working error
+errors comment comments version code message messages warning warnings simplify small tweak
+tweaks check checks return returns call calls function functions show shows restore bring point
+points main master origin file files step group groups side variants grammatical grammar
+authored signed squashed cherry pick unknown empty trunk ticket checkin
+
+# Addresses and parts of them.
+https http www com
+
+# Months and days.
+january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday today yesterday

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -152,6 +153,9 @@ func terminalWith(newContext func() (context.Context, context.CancelFunc), args 
 
 	if _, err := tcolor.ParseMode(*color, os.Getenv, false); err != nil {
 		return fail("%v", err)
+	}
+	if s := strings.ToLower(strings.TrimSpace(*styleFlag)); s == "authors" || s == "sediments" {
+		return fail("--style %s is a view of the web page: repolapse arcade --style %s shows it; here the styles are %s", s, s, strings.Join(replay.Styles, ", "))
 	}
 	look, err := replay.ParseLook(*styleFlag, *sceneryFlag, *hudFlag)
 	if err != nil {

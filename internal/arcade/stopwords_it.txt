@@ -1,0 +1,32 @@
+# Words that are left out of the keywords: Italian.
+# General words, then the words of commit messages. Words are in lower case, separated by
+# spaces or lines; a line that starts with # is a comment.
+
+# General words.
+a ad al alla alle allo ai agli all anche ancora che chi ci come con cui da dal dalla dalle dallo
+dai dagli dall degli dei del dell della delle dello di dopo dove e ed è era fra gli ha ho i il in
+io la le lo l ma mi ne nei nel nell nella nelle nello non nuova nuove nuovi nuovo o ogni per però
+perché perchè più piu poi prima quando questa questo quella quello qualche se senza si sia sono su
+sui sul sull sulla sulle sullo tra tutte tutti tutto un una uno via vari varie già ora solo stato
+stati stata due tre parte tipo fatto fatta ok bello niente funziona completa completo completata
+prime primo seconda secondo terzo terza paio ultime ultimi ultima ultimo inizio fine base alcuni
+alcune alcun piccole piccoli piccola scritto scritta correttamente spiega lanciata regola
+secondari aspetti
+
+# Words of commit messages.
+aggiunta aggiunte aggiunti aggiunto aggiungi aggiunge aggiungere aggiorna aggiornata aggiornate
+aggiornati aggiornato aggiornamento aggiornamenti aggiornare allinea allineata allineato
+allineati allineate corretta corrette corretti corretto correzione correzioni corregge creata
+create creati creato creazione crea eliminata eliminato eliminati migliorata migliorato
+migliorate modifica modifiche modificata modificate modificati modificato modifcato rimossa
+rimosse rimossi rimosso rimuove rimozione sistemata sistemate sistemati sistemato sistemazione
+rilasciata rilasciate rilasciato documenta documentare documentata documentato documentazione
+usa messa messe messi messo inserita inserito precisazioni riga righe chiarire chiarito chiude
+chiudere chiuso completati verifica verificata registra spostata spostato spostati tolta tolto
+revisione prova generazione gestione riuscita punti lettura generica caricamento avanzamento
+versioni varianti gruppo gruppi
+
+# Months and days.
+gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre
+lunedi lunedì martedì mercoledì giovedì venerdì sabato domenica mattina pomeriggio sera giorni
+giorno ore oggi ieri

@@ -8,8 +8,8 @@ import (
 )
 
 // TestTheWebBuildDoesNotImportTheFont checks the packages the web player is
-// built from: neither this package nor golang.org/x/image may be among them,
-// or the font would grow the WebAssembly file.
+// built from: neither this package, nor golang.org/x/image, nor the arcade (which holds
+// a font and its scripts) may be among them, or the WebAssembly file would grow.
 func TestTheWebBuildDoesNotImportTheFont(t *testing.T) {
 	goTool, err := exec.LookPath("go")
 	if err != nil {
@@ -27,7 +27,7 @@ func TestTheWebBuildDoesNotImportTheFont(t *testing.T) {
 		t.Fatalf("only %d packages listed:\n%s", len(deps), out)
 	}
 	for _, d := range deps {
-		if strings.HasSuffix(d, "/internal/raster") || strings.HasPrefix(d, "golang.org/x/image") || strings.HasSuffix(d, "/internal/out/gif") {
+		if strings.HasSuffix(d, "/internal/raster") || strings.HasPrefix(d, "golang.org/x/image") || strings.HasSuffix(d, "/internal/out/gif") || strings.HasSuffix(d, "/internal/arcade") {
 			t.Errorf("the web build imports %s", d)
 		}
 	}
