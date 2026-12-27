@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctaverna/repolapse/internal/history"
 	"github.com/ctaverna/repolapse/internal/testrepo"
@@ -498,5 +499,23 @@ func TestSuburbsOnlyWhenThereIsNothingToJoin(t *testing.T) {
 		if n == "suburbs" && w[i] > 5 {
 			t.Errorf("suburbs holds %d files", w[i])
 		}
+	}
+}
+
+// A path that starts with a slash, which a history file may hold, must not make
+// the search for the buildings run for ever.
+func TestBuildEndsWithPathsThatStartWithASlash(t *testing.T) {
+	h := synthetic(concat(files("src", 50), files("", 50), []string{"/top.go", "//twice.go"}))
+	done := make(chan *Plan, 1)
+	go func() { done <- Build(h, 14) }()
+	select {
+	case p := <-done:
+		for _, path := range []string{"/top.go", "//twice.go", "src/f001.go"} {
+			if got := p.Lookup(path); got < 0 || got >= p.Len() {
+				t.Errorf("%s is in building %d of %d", path, got, p.Len())
+			}
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Build did not end")
 	}
 }

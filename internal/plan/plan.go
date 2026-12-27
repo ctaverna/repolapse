@@ -155,7 +155,9 @@ func measure(h *history.History) *peaks {
 		for k, a := range anc {
 			sub[a] += d
 			dirty[a] = struct{}{}
-			if k > 0 {
+			// A path that starts with a slash has the root twice in its ancestors:
+			// the root is not its own child, or the cut of the tree would never end.
+			if k > 0 && a != anc[k-1] {
 				parent := anc[k-1]
 				set := kids[parent]
 				if set == nil {
