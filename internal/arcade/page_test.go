@@ -226,7 +226,8 @@ func crlfCopy(t *testing.T, from fs.FS) fstest.MapFS {
 		}
 		switch filepath.Ext(path) {
 		case ".html", ".css", ".js", ".txt", ".mjs", ".json":
-			b = []byte(strings.ReplaceAll(string(b), "\n", "\r\n"))
+			// Line feeds first: on Windows the files may have "\r\n" already.
+			b = []byte(strings.ReplaceAll(lineFeeds(string(b)), "\n", "\r\n"))
 		}
 		out[path] = &fstest.MapFile{Data: b}
 		return nil

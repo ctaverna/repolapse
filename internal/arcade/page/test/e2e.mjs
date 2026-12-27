@@ -451,6 +451,9 @@ await check('the panel: every setting in both views, then the page again from it
     await tab.eval(`document.getElementById('length').focus(); 1`);
     const place = () => tab.eval('(() => { const s = arcade.state(); return JSON.stringify([s.playing, s.position]); })()');
     const before = await place();
+    await key('Home', 'Home');
+    // Space on the button that is chosen, not on the list: on Linux it opens the list, and the first Escape closes only that.
+    await tab.eval(`document.querySelector('input[name=view]:checked').focus(); 1`);
     await key(' ', 'Space', ' ');
     await key('Home', 'Home');
     assert((await place()) === before, 'a key typed in the panel moved the show');
