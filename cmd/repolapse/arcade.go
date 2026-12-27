@@ -38,7 +38,9 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 	style := fs.String("style", arcade.StyleAuthors, "the view that is shown first: authors or sediments (both are in the page)")
 	duration := fs.String("duration", "auto", "length of the show at speed 1x in `seconds`, from 10 to 600, or auto to take it from the history")
 	highlight := fs.String("highlight", "", "keep the author called `NAME` in colour and turn the others grey, in both views\n(whole name, any case, as in the history)")
-	fs.in(groupDrawn, "style", "duration", "highlight")
+	hud := fs.String("hud", "all", "the panels the page draws at the start, which its settings can turn on and off: all, none, or a list of "+strings.Join(arcade.PanelNames, ", "))
+	scenery := fs.String("scenery", "all", "what the page draws besides the data at the start: all, none, or a list of "+strings.Join(arcade.SceneryNames, ", "))
+	fs.in(groupDrawn, "style", "duration", "highlight", "hud", "scenery")
 	outPath := fs.String("o", "", "write the page to this `file`, which ends in .html or .htm, and do not open it")
 	fs.in(groupSaved, "o")
 	cloneTimeout := cloneFlag(fs)
@@ -67,6 +69,10 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 	if err != nil {
 		return fail("%v", err)
 	}
+	hidden, err := arcade.ParseParts(*hud, *scenery)
+	if err != nil {
+		return fail("%v", err)
+	}
 	toFile := fs.given("o")
 	if toFile {
 		if err := checkPagePath(*outPath); err != nil {
@@ -81,7 +87,7 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 
 	ctx, stop := newContext()
 	defer stop()
-	return makePage(ctx, pageRequest{repo: rest[0], path: *outPath, toFile: toFile, view: view, length: length, highlight: *highlight, source: opts}, stderr)
+	return makePage(ctx, pageRequest{repo: rest[0], path: *outPath, toFile: toFile, view: view, length: length, highlight: *highlight, hidden: hidden, source: opts}, stderr)
 }
 
 // checkPagePath refuses a file that is not a page: -o ends in .html or .htm, in any case. A
@@ -103,6 +109,7 @@ type pageRequest struct {
 	view       string
 	length     arcade.Length
 	highlight  string
+	hidden     []string
 	source     source.Options
 }
 
@@ -137,7 +144,7 @@ func makePage(ctx context.Context, req pageRequest, stderr io.Writer) int {
 	}
 	defer func() { _ = src.Close() }()
 	reportFilter(stderr, src.Filtered)
-	data, err := arcade.BuildWith(src.History, src.Meta.Name, arcade.Options{Length: req.length, Highlight: req.highlight})
+	data, err := arcade.BuildWith(src.History, src.Meta.Name, arcade.Options{Length: req.length, Highlight: req.highlight, Hidden: req.hidden})
 	if err != nil {
 		return loadFailed(stderr, err)
 	}

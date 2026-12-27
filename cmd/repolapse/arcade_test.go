@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -138,7 +142,7 @@ func TestTheTerminalRefusesTheViewsOfTheArcade(t *testing.T) {
 func TestArcadeDoesNotTakeTheOptionsOfTheTerminal(t *testing.T) {
 	standIn(t, nil)
 	file := pageHistory(t)
-	for _, option := range [][]string{{"--pace", "auto"}, {"--scenery", "none"}, {"--hud", "none"}, {"--fps", "12"}, {"--color", "none"}, {"--plain"}, {"--size", "720p"}} {
+	for _, option := range [][]string{{"--pace", "auto"}, {"--fps", "12"}, {"--color", "none"}, {"--plain"}, {"--size", "720p"}} {
 		code, stdout, _ := runCmd(append([]string{"arcade", file}, option...)...)
 		if code != 2 || stdout != "" {
 			t.Errorf("%v: exit %d, stdout %q", option, code, stdout)
@@ -243,7 +247,7 @@ func TestArcadeHelp(t *testing.T) {
 			t.Errorf("the help lacks %q", want)
 		}
 	}
-	for _, want := range []string{"--highlight"} {
+	for _, want := range []string{"--highlight", "--hud", "--scenery", "header, names, words, legend, ticker, map", "lights, particles"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the help lacks %q", want)
 		}
@@ -274,5 +278,77 @@ func TestArcadeHighlight(t *testing.T) {
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Error("a file was written for an unknown name")
+	}
+}
+
+// hiddenOf makes a page with the options and gives the parts that it starts without.
+func hiddenOf(t *testing.T, options ...string) []string {
+	t.Helper()
+	standIn(t, nil)
+	out := filepath.Join(t.TempDir(), "page.html")
+	code, _, stderr := runCmd(append(append([]string{"arcade"}, options...), "-o", out, pageHistory(t))...)
+	if code != 0 {
+		t.Fatalf("%v: exit %d, stderr %q", options, code, stderr)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const open = `<script type="text/plain" id="arcade-data">`
+	text := string(page)
+	start := strings.Index(text, open)
+	if start < 0 {
+		t.Fatal("the page has no data")
+	}
+	text = text[start+len(open):]
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text[:strings.Index(text, "</script>")]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct{ Hidden []string }
+	if err := json.Unmarshal(plain, &data); err != nil {
+		t.Fatal(err)
+	}
+	return data.Hidden
+}
+
+func TestArcadeHudAndSceneryChooseWhatThePageStartsWith(t *testing.T) {
+	for _, c := range []struct {
+		options []string
+		want    string
+	}{
+		{nil, "[]"},
+		{[]string{"--hud", "all", "--scenery", "all"}, "[]"},
+		{[]string{"--hud", "none"}, "[header names words legend ticker map]"},
+		{[]string{"--hud", "Header, WORDS"}, "[names legend ticker map]"},
+		{[]string{"--scenery", "none"}, "[lights particles]"},
+		{[]string{"--scenery", "lights", "--hud", "map"}, "[header names words legend ticker particles]"},
+	} {
+		if got := fmt.Sprint(hiddenOf(t, c.options...)); got != c.want {
+			t.Errorf("%v: hidden %s, want %s", c.options, got, c.want)
+		}
+	}
+}
+
+func TestArcadeRefusesAnUnknownPart(t *testing.T) {
+	standIn(t, nil)
+	file := pageHistory(t)
+	for _, c := range []struct{ option, value, want string }{
+		{"--hud", "board", `unknown panel "board": use all, none, header, names, words, legend, ticker, map`},
+		{"--hud", "header,board", `unknown panel "board"`},
+		{"--scenery", "fog", `unknown scenery "fog": use all, none, lights, particles`},
+	} {
+		code, stdout, stderr := runCmd("arcade", c.option, c.value, file)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, c.want) {
+			t.Errorf("%s %s: exit %d, stdout %q, stderr %q", c.option, c.value, code, stdout, stderr)
+		}
 	}
 }

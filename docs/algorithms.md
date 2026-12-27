@@ -334,13 +334,28 @@ and one for Italian (`stopwords_en.txt`, `stopwords_it.txt`), in two groups: wor
 (adverbs, adjectives, pronouns, verbs of commit messages in all their forms) and general nouns
 (`command`, `text`, `information`), which are not used alone but may be part of a pair with a word that
 is not general (`expire command`, `text properties`). A pair of two general nouns, and a pair with a
-word of the first group, are left out. A shaft holds at most 4 keywords
-and all the shafts 14 in any 40 intervals; the sediments view fires about 1.7 for each second.
+word of the first group, are left out.
+
+Where the keywords are chosen: in Go for the authors view, and in the page for the sediments.
+For the authors, a shaft holds at most 4 keywords and all the shafts 14 in any 40 intervals, which does not depend on the
+length. For the sediments, the number depends on the length (about 1.7 for each second), so Go writes all the candidates
+(interval, group, person, text and score, in the order Go took them) and `chooseKeywords` in `sediments.js` takes from
+them with the rules of a budget in the time of the show, a few for each moment and no repeated shaft or text close in
+time. The length of the page is in the arguments, so a length chosen in the panel gives the same words as a page made with
+that `--duration`. `testdata/keywords-expected.json` holds what the Go code chose before the change, for three histories and
+three lengths, and a Node test checks that the page chooses the same.
 
 **The highlight.** `--highlight NAME` keeps one person in colour and turns the others grey, with the
 same brightness. The person always has a shaft: their spans are placed before the others, and the
 others go round them. They always have a place on the walkway while they work. The commits, the
 blocks, the keywords and the length do not change.
+
+The highlight chosen in the page (the panel, or `#highlight=`) only changes the colours and the place on the walkway:
+the lanes are those of the data, so a person with no lane of their own stays in the shaft of the others. Only the option
+gives a person a shaft. The length chosen in the page changes the time of the intervals and the sediments keywords,
+nothing else; the data of the authors view does not depend on it. Parts that are turned off (`--hud`, `--scenery`, or the
+panel) are not drawn, and the state of the simulation never depends on them. The settings are read, written and
+checked in `settings.js`, which does not touch the page, so that Node tests it.
 
 **The page.** The world advances in steps of 1/60 of a second, whatever the rate of the screen. The
 time of each frame, times the speed, is paid in whole steps, at most eight in a frame, so a stall does

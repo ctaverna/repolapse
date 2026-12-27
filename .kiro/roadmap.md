@@ -53,3 +53,18 @@ Spec: `.kiro/specs/arcade/`.
 - **`arcade -o` with `.mp4`, `.gif` and `.png`**. Phase 5 makes its replay repeatable, step by step.
 
 To settle: whether the program drives a browser on the machine, or the page records itself.
+
+## Phase 7: the panel of the arcade
+
+- **A panel in the page** for the view, the length, the speed, the highlighted author and what is drawn, with the
+  choices in the address. `--hud` and `--scenery` for `repolapse arcade`. It comes before phase 6, which can then save
+  a picture with those choices.
+
+Spec: `.kiro/specs/arcade-panel/`.
+
+## Phase 8: the arcade in the web player
+
+- **The two views in the player**, where the history and the program are in the browser already, so that the files
+  and the dates can be chosen there too. The pages of `repolapse arcade` stay small and hold only what was chosen.
+
+To settle: `since` and `until` in the player, which reads dates only; the size of the player with the arcade in it.

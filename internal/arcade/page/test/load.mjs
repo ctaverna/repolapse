@@ -19,8 +19,8 @@ const document = {
 };
 
 export function load() {
-  const context = vm.createContext({ document, console, Math, Date, Number, Float32Array, Int32Array, Uint8Array, Map, Set });
-  for (const name of ['base.js', 'authors.js', 'sediments.js']) {
+  const context = vm.createContext({ document, console, Math, Date, Number, Float32Array, Int32Array, Uint8Array, Map, Set, URLSearchParams });
+  for (const name of ['base.js', 'settings.js', 'authors.js', 'sediments.js']) {
     vm.runInContext(fs.readFileSync(path.join(here, '..', name), 'utf8'), context, { filename: name });
   }
   const get = (expression) => vm.runInContext(expression, context);
@@ -31,6 +31,9 @@ export function load() {
     tint: get('tint'),
     toGrey: get('toGrey'),
     StepClock: get('StepClock'),
+    chooseKeywords: get('chooseKeywords'),
+    settings: get('({ defaultsOf, readSettings, writeSettings, sameSettings, authorChoices, PANEL_NAMES, SCENERY_NAMES, PART_NAMES, SPEED_CHOICES, LENGTH_CHOICES })'),
+    compareTexts: get('compareTexts'),
     createRandom: get('createRandom'),
     constants: get('({ SHOT_DOWN, SHOT_FLAT, SHOT_ARC, WALKER_SPEED, VIEW_WIDTH, STEPS_PER_SECOND, LAG_SPEED, LAG_SECONDS })'),
   };
@@ -70,13 +73,13 @@ export function makeData({ intervals = 120, seconds = 40, groups = 4, filesPerGr
   }
   const weight = (list) => (list.length ? Math.round((1 + 0.3 * Math.log2(1 + list.length / 4)) * 10000) : 270);
   return {
-    name: 'demo', highlight, commits: intervals, first: 1_500_000_000, size: 86400 * 3, seconds,
+    name: 'demo', highlight, autoSeconds: seconds, hidden: [], commits: intervals, first: 1_500_000_000, size: 86400 * 3, seconds,
     people: Array.from({ length: people }, (_, i) => `Person ${i}`),
     counts: changes.map((list) => (list.length ? 1 : 0)),
     captions: changes.map(() => [-1, '']),
     sediments: {
       groups: Array.from({ length: groups }, (_, g) => `folder${g}`), paths, group, initial: [], each: 1, peak: paths.length,
-      changes, weights: changes.map(weight), keywords: [[10, 1, 0, 'parser', 5]],
+      changes, weights: changes.map(weight), candidates: [[10, 1, 0, 'parser', 5]],
     },
     authors: makeAuthors(intervals, people),
     exists,

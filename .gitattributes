@@ -3,3 +3,5 @@
 *.golden text eol=lf
 internal/histfile/testdata/*.json text eol=lf
 web/test/used-runes.json text eol=lf
+internal/arcade/testdata/*.json text eol=lf
+internal/arcade/page/test/testdata/*.json text eol=lf
