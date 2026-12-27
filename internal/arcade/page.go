@@ -74,7 +74,7 @@ func WritePage(w io.Writer, d *Data, view string) error {
 	if err != nil {
 		return err
 	}
-	tmpl, err := template.New("index.html").Parse(string(text))
+	tmpl, err := template.New("index.html").Parse(lineFeeds(string(text)))
 	if err != nil {
 		return err
 	}
