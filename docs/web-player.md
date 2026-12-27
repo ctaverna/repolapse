@@ -23,7 +23,7 @@ file in a public GitHub repository works.
 | `duration` | length of the replay: a number of seconds (0.1 to 600), or `auto` to take it from the history (see below). Any other value is ignored | `auto` (60 with `t`) |
 | `pace` | how screen time is shared among the commits: `commits`, `time` or `auto`, as `--pace` takes it (see below). An unknown value is ignored, and the player says so | `auto` (`commits` with `t`) |
 | `fps` | frames per second (1 to 60) | 24 |
-| `scenery` | what is drawn besides the data: `all`, `none`, or a list of the style's own, as `--scenery` takes it (see the README) | all |
+| `scenery` | what is drawn besides the data: `all`, `none`, or a list of the style's own, as `--scenery` takes it (see [`terminal.md`](terminal.md#options)) | all |
 | `hud` | which panels, the same for every style: `all`, `none`, or a list of `header`, `board`, `calendar`, `ticker`, `summary` | header,board,calendar,ticker |
 | `exclude` | leave out files, as `--exclude` does: a comma-separated list of patterns (see below) | none |
 | `only` | replay only these files or folders, as `--only` does: a comma-separated list of patterns | none |
@@ -39,7 +39,7 @@ file in a public GitHub repository works.
 ## Pace and length
 
 `pace` and `duration` are applied by the same code as `--pace` and `--duration` of the command line
-(see the README, "Pace and length"). With `commits` every commit gets the same screen time, with
+(see [Pace and length](terminal.md#pace-and-length)). With `commits` every commit gets the same screen time, with
 `time` screen time follows the dates (a long silence is cut short), and `auto` picks one of the two
 for the history. `duration=auto` takes the length from the history, between 10 and 120 seconds. Both
 are worked out on the history that is left after the filters. The held last picture is not counted
@@ -59,7 +59,7 @@ in the length.
 
 ## Filters and highlight
 
-`exclude` and `only` take the patterns of the command line (the README has the syntax: `vendor`,
+`exclude` and `only` take the patterns of the command line ([`histories.md`](histories.md#some-of-the-files) has the syntax: `vendor`,
 `*.pb.go`, `src/gen`, `**/testdata`), and `highlight` the whole name of an author, in any case, as
 it is in the history file:
 
