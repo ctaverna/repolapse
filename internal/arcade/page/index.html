@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{.Policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+{{.Licence}}
+<div id="app" data-view="{{.View}}">
+<div id="stage">
+<canvas id="picture" role="img" aria-label="The history of the repository as a mine"></canvas>
+<canvas id="text"></canvas>
+<div id="tip" role="status" hidden></div>
+</div>
+<div class="bar">
+<div id="views" role="group" aria-label="View"><button type="button" data-view="authors">Authors</button><button type="button" data-view="sediments">Sediments</button></div>
+<button type="button" id="play">Pause</button>
+<input id="position" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position in the history">
+<button type="button" id="speed" aria-label="Change the speed">Speed 1×</button>
+<button type="button" id="section">See the whole section</button>
+<button type="button" id="fullscreen">Full screen</button>
+</div>
+<p id="how"></p>
+<p id="extra"></p>
+</div>
+<script type="text/plain" id="arcade-data">{{.Data}}</script>
+<script>{{.Script}}</script>
+</body>
+</html>

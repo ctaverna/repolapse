@@ -1,0 +1,67 @@
+# Words that are left out of the keywords: Italian.
+#
+# There are two groups. The lines below "# group: never" (the first group, which holds everything
+# up to "# group: pairs") are words that are never used: pronouns, adverbs, adjectives, verbs of
+# commit messages in all their forms, months and days. A pair of words that holds one of them is
+# left out too ("broken build", "Bump client", "section about").
+# The lines below "# group: pairs" are general nouns. They are not used alone, but a pair that holds
+# one of them and a word that is not general is used ("text properties", "expire command",
+# "context menu"). A pair of two general words is left out.
+# Words are in lower case, separated by spaces or lines; a line that starts with # is a comment.
+
+# group: never
+# General words.
+a ad al alla alle allo ai agli all anche ancora che chi ci come con cui da dal dalla dalle dallo
+dai dagli dall degli dei del dell della delle dello di dopo dove e ed è era fra gli ha ho i il in
+io la le lo l ma mi ne nei nel nell nella nelle nello non nuova nuove nuovi nuovo o ogni per però
+perché perchè più piu poi prima quando questa questo quella quello qualche se senza si sia sono su
+sui sul sull sulla sulle sullo tra tutte tutti tutto un una uno via vari varie già ora solo stato
+stati stata due tre fatto fatta ok bello niente funziona completa completo completata
+prime primo seconda secondo terzo terza paio ultime ultimi ultima ultimo inizio fine base alcuni
+alcune alcun piccole piccoli piccola scritto scritta correttamente spiega lanciata regola
+secondari aspetti
+
+# Words of commit messages.
+aggiunta aggiunte aggiunti aggiunto aggiungi aggiunge aggiungere aggiorna aggiornata aggiornate
+aggiornati aggiornato aggiornamento aggiornamenti aggiornare allinea allineata allineato
+allineati allineate corretta corrette corretti corretto correzione correzioni corregge creata
+create creati creato creazione crea eliminata eliminato eliminati migliorata migliorato
+migliorate modifica modifiche modificata modificate modificati modificato modifcato rimossa
+rimosse rimossi rimosso rimuove rimozione sistemata sistemate sistemati sistemato sistemazione
+rilasciata rilasciate rilasciato documenta documentare documentata documentato
+usa messa messe messi messo inserita inserito precisazioni chiarire chiarito chiude
+chiudere chiuso completati verifica verificata registra spostata spostato spostati tolta tolto
+revisione prova generazione gestione riuscita lettura generica caricamento avanzamento
+versioni varianti gruppo gruppi
+
+# Months and days.
+gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre
+lunedi lunedì martedì mercoledì giovedì venerdì sabato domenica mattina pomeriggio sera giorni
+giorno ore oggi ieri
+
+# More general words: forms of verbs of commit messages, adverbs, adjectives and nouns that say
+# nothing of what the work was about.
+abbastanza aggiusta aggiustata aggiustato altra altre altri altrimenti altro anche ancora
+attualmente automaticamente breve buona buono chiara chiarimenti chiarimento chiarisce
+chiaro comunque corregge correggere correggi corrente
+correttamente corretto difficile direttamente diversa diverse diversi diverso dopo errata
+errato fa facile fare fatti fatto generale generali
+generalmente giusta giusto grande grandi infatti inoltre insieme inutile
+invece lunga lungo mai messa migliore molto necessari necessaria
+necessario normalmente nuovo
+peggiore piccolo possibile possibili precedente precedenti prende prendere presto prima principale
+principali quasi quindi rende rendere resto
+rinomina rinominata rinominate rinominati rinominato risolta risolti risolto
+risoluzione risolve risolvere seguente seguenti semplice semplici semplifica
+semplificata semplificato semplificazione sempre simile simili sistema sistemare
+solitamente soltanto spesso stessa stesse stessi stesso subito successiva successivo
+troppo usa usare usata usate usati usato utile vari varie vario vecchi
+vecchia vecchio
+
+# group: pairs
+# General nouns, used only in a pair with a word that is not general.
+casi caso collegamento comandi comando compiti compito cosa cose documentazione esempi esempio file
+frase frasi funzione funzioni informazione informazioni livello modi modo motivi motivo nome nomi
+numeri numero opzione opzioni parola parole parte parti problema problemi punti punto ragione
+ragioni rapporto riferimenti riferimento riga righe risultati risultato sezione sezioni testi testo
+tipi tipo valore valori

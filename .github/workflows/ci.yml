@@ -55,12 +55,18 @@ jobs:
         run: GOOS=js GOARCH=wasm go vet ./cmd/repolapse-web ./internal/webapi
       - name: Test the page, in Node
         run: node --test web/test/*.test.mjs
+      - name: Test the arcade page, in Node
+        run: node --test internal/arcade/page/test/*.test.mjs
       - name: Build the page
         run: scripts/build-web.sh dist-web ci
       - name: Test the page, in a browser
         run: |
           go run ./cmd/repolapse export -o small.json.gz .
           node web/test/e2e.mjs dist-web small.json.gz
+        env:
+          CGO_ENABLED: "0"
+      - name: Test the arcade page, in a browser
+        run: node internal/arcade/page/test/e2e.mjs small.json.gz
         env:
           CGO_ENABLED: "0"
 

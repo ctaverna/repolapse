@@ -59,6 +59,7 @@ type command struct {
 // terminal: repolapse REPO is repolapse terminal REPO.
 var commands = []command{
 	{"terminal", "play the history in the terminal, or save it with -o (the default command)", runTerminal},
+	{"arcade", "make a web page that replays the history as a pixel-art mine", runArcade},
 	{"export", "write the history to a file (JSON, or .gz)", runExport},
 	{"stats", "print the numbers of a history", runStats},
 }

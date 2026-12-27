@@ -135,7 +135,28 @@ through its script, and in a comment of the page.
 - The data of the sediments for sqlite (33,535 commits) is made in 0.25 seconds, reading of the file included.
 - In Chrome, from the start to the end of redis, with 1,340 blocks: 60 frames a second, longest frame 17
   ms, 81 seconds for a length of 80, every block in its shaft.
-- Not measured yet: Firefox, Safari, histories with 2,600 blocks and many changes in each interval.
+- Not measured by the prototype: Firefox, Safari, histories with 2,600 blocks and many changes in each interval.
+
+## What the program measured
+
+The prototype figures above are the first ones. These are those of the program, on a recent laptop, with the
+16 histories of the gallery. The figures are of Chrome. Firefox and Safari were tried by hand and work
+well, with no measure taken.
+
+- The page: from 212 KB (free-programming-books) to 637 KB (react 2019-2021), all under 1 MB. The data is from
+  26 KB to 344 KB in gzip, the scripts 160 KB, the font 10 KB.
+- The page is made in less than 1 second after the history is read, from 31 ms (progit2) to 918 ms (sqlite);
+  reading takes from 8 to 90 ms. The data of the two views and the keywords for sqlite take 0.87 seconds, the
+  page 46 ms. This is within R9.3.
+- From the start to the end, at 1920x1080: 58.5 to 60 frames a second, on redis, sqlite, kubernetes, react and
+  cpython, in both views. These are within R9.3 on average.
+- What is slower than R9.3 asks:
+  - In the authors view a frame can take 170 to 270 ms when a chunk of 256 rows of rock has to be made at
+    once: when the page starts, after a jump to a place, and now and then when the dig goes down faster than
+    the chunks are made ahead. The mean is 58.5 frames a second, with a few such frames in a show.
+  - The first picture of the sediments takes 70 ms, as the cave behind the shafts is drawn once.
+  - Without WebGL 2 there are no light effects, and the picture is drawn at 960x540.
+- A jump in the sediments goes from the start and replays every interval: 23 ms to the end of sqlite (2,329 blocks), as measured by the page itself.
 
 ## Alternatives
 

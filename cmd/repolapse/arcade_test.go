@@ -1,0 +1,278 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/ctaverna/repolapse/internal/histfile"
+	"github.com/ctaverna/repolapse/internal/history"
+)
+
+// standIn replaces the browser by a function that notes the paths it is given. The tests never open a real browser.
+func standIn(t *testing.T, err error) *[]string {
+	t.Helper()
+	var opened []string
+	old := startBrowser
+	startBrowser = func(path string) error {
+		opened = append(opened, path)
+		return err
+	}
+	t.Cleanup(func() { startBrowser = old })
+	return &opened
+}
+
+// pageHistory writes a small history with invented names.
+func pageHistory(t *testing.T) string {
+	t.Helper()
+	h := &history.History{Repo: "demo"}
+	for i, author := range []string{"Ada Example", "Bo Sample", "Ada Example", "Cy Specimen", "Bo Sample", "Ada Example"} {
+		h.Commits = append(h.Commits, history.Commit{
+			Author: author, CTime: 1_500_000_000 + int64(i)*86400*9, Short: fmt.Sprintf("a%06d", i), Date: "2017-07-14", TZ: "Z", Subject: "work on the parser " + author,
+			Changes: []history.Change{{Status: 'A', Path: "src/file" + string(rune('a'+i)) + ".go"}},
+		})
+	}
+	path := filepath.Join(t.TempDir(), "demo.json")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := histfile.Encode(f, h, histfile.Meta{Name: "demo"}, false); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestArcadeWritesThePageToTheFileAndDoesNotOpenIt(t *testing.T) {
+	opened := standIn(t, nil)
+	out := filepath.Join(t.TempDir(), "page.HTML")
+	code, stdout, stderr := runCmd("arcade", "-o", out, pageHistory(t))
+	if code != 0 || stdout != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Content-Security-Policy", `data-view="authors"`, "<title>repolapse arcade: demo</title>"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if len(*opened) != 0 {
+		t.Errorf("the browser was asked to open %v with -o", *opened)
+	}
+	if !strings.Contains(stderr, "wrote "+out) {
+		t.Errorf("stderr %q", stderr)
+	}
+	// The temporary file is gone, and the same input gives the same bytes.
+	if names, _ := filepath.Glob(filepath.Join(filepath.Dir(out), ".repolapse-*")); len(names) != 0 {
+		t.Errorf("left behind: %v", names)
+	}
+	again := filepath.Join(filepath.Dir(out), "again.htm")
+	if code, _, stderr := runCmd("arcade", "-o", again, pageHistory(t)); code != 0 {
+		t.Fatalf("second run: exit %d %s", code, stderr)
+	}
+	second, _ := os.ReadFile(again)
+	if !bytes.Equal(page, second) {
+		t.Error("two runs gave other bytes")
+	}
+}
+
+func TestArcadeStartsWithTheViewAskedFor(t *testing.T) {
+	standIn(t, nil)
+	out := filepath.Join(t.TempDir(), "page.html")
+	if code, _, stderr := runCmd("arcade", "--style", "Sediments", "-o", out, pageHistory(t)); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	page, _ := os.ReadFile(out)
+	if !strings.Contains(string(page), `data-view="sediments"`) {
+		t.Error("the page does not start with the sediments")
+	}
+}
+
+func TestArcadeRefusesWhatIsNotAPage(t *testing.T) {
+	standIn(t, nil)
+	dir := t.TempDir()
+	file := pageHistory(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-o", "-"}, ".html or .htm"},
+		{[]string{"-o", filepath.Join(dir, "x.txt")}, ".html or .htm"},
+		{[]string{"-o", filepath.Join(dir, "x")}, ".html or .htm"},
+		{[]string{"-o", filepath.Join(dir, "x.mp4")}, "repolapse terminal writes .mp4"},
+		{[]string{"-o", filepath.Join(dir, "x.GIF")}, "repolapse terminal writes .gif"},
+		{[]string{"-o", filepath.Join(dir, "x.png")}, "repolapse terminal writes .png"},
+		{[]string{"--style", "skyline"}, "repolapse terminal"},
+		{[]string{"--style", "nothing"}, "authors or sediments"},
+		{[]string{"--duration", "9"}, "--duration"},
+		{[]string{"--duration", "soon"}, "--duration"},
+		{[]string{"--only", "["}, "--only"},
+	} {
+		code, stdout, stderr := runCmd(append([]string{"arcade"}, append(c.args, file)...)...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, c.want) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want 2 and %q", c.args, code, stdout, stderr, c.want)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files made by a refused command: %v", entries)
+	}
+}
+
+func TestTheTerminalRefusesTheViewsOfTheArcade(t *testing.T) {
+	code, _, stderr := runCmd("terminal", "--style", "authors", pageHistory(t))
+	if code != 2 || !strings.Contains(stderr, "repolapse arcade") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestArcadeDoesNotTakeTheOptionsOfTheTerminal(t *testing.T) {
+	standIn(t, nil)
+	file := pageHistory(t)
+	for _, option := range [][]string{{"--pace", "auto"}, {"--scenery", "none"}, {"--hud", "none"}, {"--fps", "12"}, {"--color", "none"}, {"--plain"}, {"--size", "720p"}} {
+		code, stdout, _ := runCmd(append([]string{"arcade", file}, option...)...)
+		if code != 2 || stdout != "" {
+			t.Errorf("%v: exit %d, stdout %q", option, code, stdout)
+		}
+	}
+}
+
+func TestArcadeWritesInAPrivateFolderAndOpensTheBrowser(t *testing.T) {
+	opened := standIn(t, nil)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("TMP", os.Getenv("TMPDIR"))
+	t.Setenv("TEMP", os.Getenv("TMPDIR"))
+	code, stdout, stderr := runCmd("arcade", pageHistory(t))
+	if code != 0 || stdout != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if len(*opened) != 1 {
+		t.Fatalf("the browser was asked to open %v", *opened)
+	}
+	path := (*opened)[0]
+	if !strings.Contains(stderr, path) {
+		t.Errorf("stderr %q does not say where the page is", stderr)
+	}
+	if filepath.Dir(filepath.Dir(path)) != filepath.Clean(os.TempDir()) {
+		t.Errorf("%s is not in a new folder of %s", path, os.TempDir())
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Dir(path))
+		if err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("folder %v, %v: want mode 0700", info, err)
+		}
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the page is not there after the program: %v", err)
+	}
+}
+
+func TestArcadeSaysWhenNoBrowserCanBeStarted(t *testing.T) {
+	opened := standIn(t, errors.New("no browser here"))
+	t.Setenv("TMPDIR", t.TempDir())
+	code, _, stderr := runCmd("arcade", pageHistory(t))
+	if code != 0 || len(*opened) != 1 || !strings.Contains(stderr, "no browser could be started") || !strings.Contains(stderr, (*opened)[0]) {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestArcadeKeepsAnExistingFileAfterAnError(t *testing.T) {
+	standIn(t, nil)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(out, []byte("old page"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "nothing.json")
+	if code, _, _ := runCmd("arcade", "-o", out, missing); code != 1 {
+		t.Errorf("a missing history gave exit %d, want 1", code)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "old page" {
+		t.Errorf("the file is %q after an error", got)
+	}
+	if code, _, _ := runCmd("arcade", "-o", filepath.Join(dir, "no-folder", "page.html"), pageHistory(t)); code != 1 {
+		t.Errorf("a folder that does not exist gave exit %d, want 1", code)
+	}
+	// Ctrl+C: exit 130, nothing written, the old file as it was.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	code := arcadeWith(func() (context.Context, context.CancelFunc) { return ctx, func() {} }, []string{"-o", out, pageHistory(t)}, &stdout, &stderr)
+	if code != exitInterrupted || stdout.Len() != 0 {
+		t.Errorf("interrupted: exit %d, stdout %q", code, stdout.String())
+	}
+	if got, _ := os.ReadFile(out); string(got) != "old page" {
+		t.Errorf("the file is %q after Ctrl+C", got)
+	}
+	if names, _ := filepath.Glob(filepath.Join(dir, ".repolapse-*")); len(names) != 0 {
+		t.Errorf("left behind: %v", names)
+	}
+	// Complete: the page replaces it.
+	if code, _, stderr := runCmd("arcade", "-o", out, pageHistory(t)); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if got, _ := os.ReadFile(out); !strings.HasPrefix(string(got), "<!doctype html>") {
+		t.Errorf("the file was not replaced: %.40q", got)
+	}
+}
+
+func TestBrowserCommandOfEachSystem(t *testing.T) {
+	for goos, want := range map[string]string{"darwin": "open", "windows": "rundll32", "linux": "xdg-open", "freebsd": "xdg-open"} {
+		if name, args := browserCommand(goos, "/x/p.html"); name != want || args[len(args)-1] != "/x/p.html" {
+			t.Errorf("%s: %s %v", goos, name, args)
+		}
+	}
+}
+
+func TestArcadeHelp(t *testing.T) {
+	code, out, errOut := runCmd("arcade", "-h")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{"usage: repolapse arcade", "--duration", "--style", "-o", "names of authors and files", "export --anonymize", "--clone-timeout"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help lacks %q", want)
+		}
+	}
+	for _, want := range []string{"--highlight"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help lacks %q", want)
+		}
+	}
+	for _, not := range []string{"--pace", "--fps", "--plain"} {
+		if strings.Contains(out, not) {
+			t.Errorf("the help holds %q", not)
+		}
+	}
+}
+
+func TestArcadeHighlight(t *testing.T) {
+	standIn(t, nil)
+	file := pageHistory(t)
+	out := filepath.Join(t.TempDir(), "page.html")
+	// Any case, spaces around: the same author as in the replay.
+	for _, name := range []string{"Bo Sample", "bo sample", "  BO SAMPLE "} {
+		if code, _, stderr := runCmd("arcade", "--highlight", name, "-o", out, file); code != 0 {
+			t.Errorf("%q: exit %d: %s", name, code, stderr)
+		}
+	}
+	// An unknown name: exit 1 and the message of the replay, and no file.
+	_ = os.Remove(out)
+	code, stdout, stderr := runCmd("arcade", "--highlight", "Nobody Here", "-o", out, file)
+	_, _, replayErr := runCmd("terminal", "--plain", "--highlight", "Nobody Here", file)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, `no author named "Nobody Here"`) || !strings.Contains(replayErr, `no author named "Nobody Here"`) {
+		t.Errorf("exit %d, stderr %q, replay %q", code, stderr, replayErr)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a file was written for an unknown name")
+	}
+}

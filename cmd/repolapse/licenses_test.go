@@ -54,4 +54,11 @@ func TestThirdPartyLicensesAreUpToDate(t *testing.T) {
 	if !strings.Contains(text, "Bigelow & Holmes") {
 		t.Error("the licence of the Go fonts is missing")
 	}
+	ofl, err := os.ReadFile(filepath.Join("..", "..", "internal", "arcade", "page", "OFL.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, strings.TrimSpace(strings.ReplaceAll(string(ofl), "\r\n", "\n"))) {
+		t.Error("the licence of the font of the arcade page is missing from THIRD-PARTY-LICENSES.txt: run scripts/third-party-licenses.sh")
+	}
 }

@@ -100,6 +100,7 @@ of day", so a date-only window can give a different number of commits depending 
 
 ```
 repolapse [terminal] [options] REPO
+repolapse arcade [options] REPO
 repolapse export [options] REPO
 repolapse stats [options] REPO
 repolapse help [COMMAND]
@@ -195,7 +196,8 @@ repolapse --only src --highlight "ada lovelace" my-repo   # any case, but the wh
 The name is the author's whole name, in any case, as the history gives it (after `.mailmap`). When
 the history has the name in two spellings that differ only by case, both are highlighted. It is
 looked up after the filters, so an author with no commit left is unknown. With `--color none` there
-is no colour to turn grey and the option has no visible effect. `--plain` is not changed.
+is no colour to turn grey and the option has no visible effect. `--plain` is not changed. The
+`arcade` command takes the same option, and shows the author in both views of its page.
 
 ### Pace and length
 
@@ -338,6 +340,56 @@ https://ctaverna.github.io/repolapse/play/?src=https://example.org/go.json.gz
 
 [`docs/web-player.md`](docs/web-player.md) lists what the address can say (`duration`, `fps`, `t`,
 `loop`, `embed`, and `exclude`, `only` and `highlight`, which are the flags of the same name), how to put a player in another page, and how to build it.
+
+### The arcade page
+
+`repolapse arcade REPO` makes a web page that replays the history as a pixel-art mine, and opens it
+in your browser. Time goes down. There are two views, and the page has both:
+
+- **Authors.** Each shaft is a person. A shaft is wide when there are many commits in those days,
+  and closed in solid rock after a long pause. The crystals in the walls are the changes, in the
+  colour of the type of file, and words from the commit messages show what the work was about.
+- **Sediments.** Each block is a file, in the shaft of its folders. The people stand on a walkway
+  and fire the changes with cannons. A block that is changed goes to the top, white hot. The others
+  sink, cool and become fossils.
+
+<img src="docs/arcade-authors.png" width="480" alt="Redis in 2015 as a mine: a shaft for each person, with crystals, ladders and words from the commit messages">
+<img src="docs/arcade-sediments.png" width="480" alt="Redis in 2015 as sediments: a block for each file, hot at the top and cold at the bottom">
+
+*Above: the history of Redis, in the two views.*
+
+```bash
+repolapse arcade my-repo                       # make the page and open it
+repolapse arcade -o mine.html --style sediments my-repo
+repolapse arcade --highlight "Ada Lovelace" my-repo
+```
+
+The page is one file. It works from disk, with no network, and it makes no request. Without `-o`
+it is written in a new folder of the temporary folder of your system, which only you can read, and
+the program says where. With `-o FILE` (a name ending in `.html` or `.htm`) it is written there and
+not opened. The same history and options give the same page, byte for byte.
+
+**The page holds the names of the authors and of the files, and the subjects of the commits, as they
+are in the history.** To share a page without them, write the history with
+`repolapse export --anonymize` and make the page from that file. A page of an anonymized history has
+no keywords.
+
+| Option | Default | What it does |
+|---|---|---|
+| `-o FILE` | | write the page to `FILE` (`.html` or `.htm`, in any case) and do not open it. A video, a GIF or a picture is made by `repolapse terminal -o` |
+| `--style authors\|sediments` | `authors` | the view on show first |
+| `--duration SECONDS` | `auto` | the length at speed 1x, from 10 to 600 seconds, the same for both views. `auto` is about 8 intervals a second, at most half a second for each commit |
+| `--highlight NAME` | | keep one author in colour and turn the others grey, in both views. The whole name, in any case, as in the history; an unknown name is an error, as in the replay |
+| `--since`, `--until`, `--only`, `--exclude`, `--clone-timeout` | | as in the replay |
+
+There are no `--pace`, `--scenery`, `--hud`, `--fps`, `--color` and `--plain`: in the arcade the depth
+is the calendar.
+
+In the page: space plays and pauses, left and right move by one second, `Home` goes to the start
+and `f` is full screen. Point at a shaft, a pause or a block to see what it is. The address can say
+`#style=authors` or `#style=sediments`, and `#t=SECONDS` to start at that second, paused. The page works in the
+current Chrome, Edge, Firefox and Safari. Without WebGL 2 it shows the same picture with no light
+effects. How it is computed is in [`docs/algorithms.md`](docs/algorithms.md).
 
 ## What you see
 
@@ -486,6 +538,9 @@ Some tests are off until you give them something to read:
 | `REPOLAPSE_TEST_GO_REPO` | tests on the history of Go, up to Go 1.0: set it to a clone of [golang/go](https://github.com/golang/go) |
 | `REPOLAPSE_CHECK_PLAIN` | the benchmark's checker, `check_plain.py` from repolapse-lab (needs the one above and `python3`) |
 | `REPOLAPSE_PNG_DIR` | writes frames, a pull-back and the roofs as PNG files, to look at (needs the first one for the frames) |
+
+`node --test internal/arcade/page/test/*.test.mjs` tests the simulation of the arcade page, and
+`node internal/arcade/page/test/e2e.mjs` plays the page in Chrome (headless, nothing to install).
 
 `go test ./internal/scene/skyline -run Golden -update` rewrites the golden frames after a change
 you meant to make.
