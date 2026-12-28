@@ -20,8 +20,7 @@ class TextPainter {
   }
 
   // Makes ready for a picture of this width, in CSS pixels. Gives its height.
-  begin(width) {
-    const ratio = window.devicePixelRatio || 1;
+  begin(width, ratio = window.devicePixelRatio || 1) {
     const height = (width * 9) / 16;
     if (this.canvas.width !== Math.floor(width * ratio)) {
       this.canvas.width = Math.floor(width * ratio);
@@ -351,7 +350,7 @@ function drawWalkerNames(painter, view, sim) {
     const shown = painter.fit(sim.walkerName(w.person), Math.min(200, (VIEW_WIDTH - 20) / list.length - 6) * u);
     w.labelWidth = painter.measure(shown) + 12;
     const x = clamp(w.x - 6, w.labelWidth / 2, VIEW_WIDTH - w.labelWidth / 2);
-    const free = (row) => !(row && x - w.labelWidth / 2 < 215) && !rows.some((o) => o[2] === row && Math.abs(o[0] - x) < (o[1] + w.labelWidth) / 2 - 6);
+    const free = (row) => !(row && x - w.labelWidth / 2 < 245) && !rows.some((o) => o[2] === row && Math.abs(o[0] - x) < (o[1] + w.labelWidth) / 2 - 6);
     let row = [w.labelRow || 0, 0, 1].find(free);
     w.labelFade = clamp((w.labelFade ?? 1) + (row === undefined ? -0.34 : 0.2), 0, 1);
     if (row === undefined) row = w.labelRow || 0;
@@ -443,6 +442,8 @@ class Page {
     this.dirty = REDRAW_FRAMES;
     this.last = 0;
     this.visible = true;
+    this.stopped = false;
+    this.capture = null; // the size of the file made, or null
     this.picture = document.getElementById('picture');
     this.plain = document.getElementById('plain');
     this.plain.width = VIEW_WIDTH;
@@ -571,10 +572,20 @@ class Page {
     this.jumpTo(view.positionAt(view.secondsAt(view.position) + seconds));
   }
 
+  // In a capture, the file's size, a pixel for each.
+  stageWidth() {
+    return this.capture ? this.capture.width : this.stage.clientWidth;
+  }
+
+  pixelRatio() {
+    return this.capture ? 1 : window.devicePixelRatio || 1;
+  }
+
   drawText() {
     const view = this.view;
-    if (!this.stage.clientWidth) return;
-    this.text.begin(this.stage.clientWidth);
+    const width = this.stageWidth();
+    if (!width) return;
+    this.text.begin(width, this.pixelRatio());
     if (view.kind === 'sediments') drawSedimentsText(this.text, view, this.data, this.shows);
     else drawAuthorsText(this.text, view, this.data, this.shows);
     if (this.hover) {
@@ -615,10 +626,10 @@ class Page {
 
   // The size of the picture follows that of the stage, up to the size of the screen.
   resize() {
-    const width = this.stage.clientWidth;
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const width = this.stageWidth();
+    const ratio = Math.min(2, this.pixelRatio());
     if (this.light) {
-      this.picture.width = clamp(width * ratio, VIEW_WIDTH, 1920);
+      this.picture.width = clamp(width * ratio, VIEW_WIDTH, this.capture ? width : 1920);
       this.picture.height = (this.picture.width * 9) / 16;
     }
     this.dirty = REDRAW_FRAMES;
@@ -880,6 +891,7 @@ function applyAddress(page) {
 // The loop: the time of each frame is paid in steps, and the picture shows the last one.
 function startLoop(page) {
   const frame = (now) => {
+    if (page.stopped) return;
     requestAnimationFrame(frame);
     const elapsed = Math.min(1, (now - page.last) / 1000);
     page.last = now;
@@ -892,6 +904,7 @@ function startLoop(page) {
     }
   };
   requestAnimationFrame((now) => {
+    if (page.stopped) return;
     page.last = now;
     requestAnimationFrame(frame);
   });
@@ -914,6 +927,7 @@ function exposeTestInterface(page) {
     pause: () => page.view.pause(),
     draw: () => page.render(),
     depth: () => (page.view.camera || 0) + (page.view.look || 0),
+    capture: createCapture(page),
   };
 }
 

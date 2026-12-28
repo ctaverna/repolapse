@@ -48,6 +48,25 @@ test('at the end every file is in its shaft with nothing pending', () => {
   }
 });
 
+test('at the end the number of files and their median age are those of the last commit, played or jumped to', () => {
+  for (const perInterval of [12, 30, 45]) {
+    const data = makeData({ intervals: 60, groups: 4, filesPerGroup: 60, people: 3, perInterval });
+    const view = new SedimentsView(data);
+    playToTheEnd(view);
+    assert.ok(view.finished);
+    const sim = view.sim;
+    const want = finalFiles(data).size;
+    const ages = [];
+    for (let i = 0; i < sim.pathCount; i++) if (sim.alive[i]) ages.push(sim.interval - sim.lastChange[i]);
+    ages.sort((a, b) => a - b);
+    assert.equal(sim.fileCount, want, `played: ${sim.fileCount} files, the last commit has ${want}`);
+    assert.equal(sim.medianDays, ages[ages.length >> 1] * sim.days);
+    const jumped = new SedimentsView(data);
+    jumped.seek(jumped.intervals - 1);
+    assert.equal(jumped.sim.fileCount, want, `jumped: ${jumped.sim.fileCount} files, the last commit has ${want}`);
+  }
+});
+
 test('the same steps give the same state, whatever the length of the frames', () => {
   const data = makeData({ intervals: 80, perInterval: 10 });
   const total = 60 * 25;

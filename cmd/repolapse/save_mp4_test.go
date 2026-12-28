@@ -13,14 +13,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctaverna/repolapse/internal/browser"
 	"github.com/ctaverna/repolapse/internal/out/mp4"
 	"github.com/ctaverna/repolapse/internal/raster"
 	"github.com/ctaverna/repolapse/internal/replay"
+	"github.com/ctaverna/repolapse/internal/testbrowser"
 	"github.com/ctaverna/repolapse/internal/testffmpeg"
 )
 
 func TestMain(m *testing.M) {
+	testbrowser.Main() // first: it runs only for the arguments of a browser
 	testffmpeg.Main()
+	// A test never starts a browser that it did not name: one that is found by itself is not looked for.
+	lookForBrowser = func(override string) (string, error) {
+		if override == "" {
+			return "", browser.ErrNotFound
+		}
+		return browser.Find(override)
+	}
 	os.Exit(m.Run())
 }
 
@@ -159,6 +169,9 @@ func TestMP4IsWrittenByFFmpegAndRenamed(t *testing.T) {
 	if !slices.Equal(args, want) {
 		t.Errorf("arguments %q\nwant %q", args, want)
 	}
+	if i := slices.Index(args, "-crf"); i < 0 || args[i+1] != "20" {
+		t.Errorf("the terminal must keep -crf 20: %q", args)
+	}
 	if !strings.Contains(stderr, "wrote "+out+", 640x384 pixels, 5.0 s, "+humanSize(int64(len(data)))) {
 		t.Errorf("the line about the file:\n%s", stderr)
 	}
@@ -258,7 +271,6 @@ func TestCtrlCStopsFFmpegAndRemovesTheFile(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(500*time.Millisecond, cancel)
 	done := make(chan int, 1)
 	var stderr string
 	go func() {
@@ -266,6 +278,10 @@ func TestCtrlCStopsFFmpegAndRemovesTheFile(t *testing.T) {
 		_, stderr, code = terminalCtx(t, ctx, "-o", out, "--size", "640x384", "--duration", "2", "--fps", "5", src)
 		done <- code
 	}()
+	// Ctrl+C once the stand-in has started, not after a fixed time, which a slow run (as with -race) can pass
+	// before ffmpeg is there.
+	f.Started(t)
+	cancel()
 	select {
 	case code := <-done:
 		if code != exitInterrupted || !strings.Contains(stderr, "interrupted") {

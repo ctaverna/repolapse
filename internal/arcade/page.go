@@ -17,7 +17,7 @@ import (
 // The page is one file that works from disk, with no network: its scripts,
 // style, font and data are inside it, and a content security policy forbids it any request.
 //
-//go:embed page/index.html page/style.css page/base.js page/settings.js page/authors.js page/sediments.js page/light.js page/main.js
+//go:embed page/index.html page/style.css page/base.js page/settings.js page/authors.js page/sediments.js page/light.js page/main.js page/capture.js
 //go:embed page/jersey15-latin.woff2 page/jersey15-latin-ext.woff2 page/OFL.txt
 var embeddedAssets embed.FS
 
@@ -36,7 +36,7 @@ func readText(fsys fs.FS, name string) (string, error) {
 
 // scripts are the files of the one script of the page, in the order they run: each can use
 // what the ones before it define.
-var scripts = []string{"base.js", "settings.js", "authors.js", "sediments.js", "light.js", "main.js"}
+var scripts = []string{"base.js", "settings.js", "authors.js", "sediments.js", "light.js", "main.js", "capture.js"}
 
 // The views that the page can show first.
 const (

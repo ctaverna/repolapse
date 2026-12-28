@@ -73,6 +73,11 @@ func TestArgs(t *testing.T) {
 	if last := a[len(a)-1]; last != "file:-odd:name %05d 'q' \"r\".tmp" {
 		t.Errorf("the output is %q: it must be one argument that starts with file:", last)
 	}
+	// A quality that is given replaces 20, and nothing else changes.
+	b := Args(Options{Width: 1920, Height: 1080, FPS: 24, CRF: 23, Output: "x"})
+	if got, want := strings.Join(b[:len(b)-1], " "), strings.Replace(want, "-crf 20", "-crf 23", 1); got != want {
+		t.Errorf("arguments with CRF 23:\n%s\nwant:\n%s", got, want)
+	}
 }
 
 func frame(o Options) []byte { return make([]byte, o.Width*o.Height*4) }

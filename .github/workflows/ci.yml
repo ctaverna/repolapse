@@ -21,17 +21,24 @@ jobs:
         os: [ubuntu-latest, macos-26-intel, windows-latest]
     env:
       CGO_ENABLED: "0"
+      # The tests with a real browser use the one of the runner, where there is one; on Linux there must be one, and
+      # ffmpeg too, and they fail without them instead of being skipped.
+      REPOLAPSE_REAL_BROWSER: ${{ startsWith(matrix.os, 'ubuntu') && 'required' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: ffmpeg, for the video of the test with a real browser
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Build
         run: go build ./...
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test ./...
+        # Longer than the 10 minutes of go test: the video of the test with a real browser is drawn by the processor.
+        run: go test -timeout 30m ./...
       - name: Format
         if: runner.os == 'Linux'
         run: |

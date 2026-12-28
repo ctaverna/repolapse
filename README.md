@@ -118,6 +118,7 @@ repolapse arcade sqlite --until 2010-01-01T00:00:00 # D. Richard Hipp's first de
 | an animated GIF | `repolapse -o go.gif go` |
 | a picture of the end, or of a day | `repolapse -o go.png go`, and `--at 2012-01-05` for the day |
 | a page with the two arcade views | `repolapse arcade -o go.html go` |
+| the arcade as a picture, a video or a GIF (needs Chrome, Chromium or Edge, and `ffmpeg` for a video: see [`docs/arcade.md`](docs/arcade.md#save-a-picture-a-video-or-a-gif)) | `repolapse arcade -o go.png go`, `go.mp4` or `go.gif` |
 | a small file with the history, to replay without Git | `repolapse export -o go.json.gz go` |
 
 A history file takes the place of a repository in every command. It also plays in the
@@ -132,7 +133,7 @@ them, make a file with `repolapse export --anonymize` and start from that.
 | Command | What it does |
 |---|---|
 | `repolapse [terminal] REPO` | plays the history in the terminal, or saves it with `-o` |
-| `repolapse arcade REPO` | makes a web page that replays it as a pixel-art mine |
+| `repolapse arcade REPO` | makes a web page that replays it as a pixel-art mine, or saves it with `-o` |
 | `repolapse export REPO` | writes the history to a file |
 | `repolapse stats REPO` | prints its numbers: commits, authors, files, first and last commit |
 | `repolapse help [COMMAND]` | lists the commands, or the options of one (as `repolapse COMMAND -h`) |
@@ -196,6 +197,9 @@ Some tests are off until you give them something to read:
 
 `node --test internal/arcade/page/test/*.test.mjs` tests the simulation of the arcade page, and
 `node internal/arcade/page/test/e2e.mjs` plays the page in Chrome (headless, nothing to install).
+When a browser is found, `go test ./...` also saves a picture, a GIF and a video of a small history with it, which
+takes about a minute; `REPOLAPSE_BROWSER` names the browser, and `REPOLAPSE_REAL_BROWSER=required` makes a missing
+browser or ffmpeg a failure, as in the CI on Linux.
 
 `go test ./internal/scene/skyline -run Golden -update` rewrites the golden frames after a change
 you meant to make.

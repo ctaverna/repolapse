@@ -27,7 +27,7 @@ the program says where. With `-o FILE` (a name ending in `.html` or `.htm`) it i
 not opened. The same history and options give the same page, byte for byte.
 
 **The page holds the names of the authors and of the files, and the subjects of the commits, as they
-are in the history.** To share a page without them, write the history with
+are in the history, and so do the pictures, videos and GIFs made from it.** To share one without them, write the history with
 `repolapse export --anonymize` and make the page from that file. A page of an anonymized history has
 no keywords.
 
@@ -35,7 +35,9 @@ no keywords.
 
 | Option | Default | What it does |
 |---|---|---|
-| `-o FILE` | | write the page to `FILE` (`.html` or `.htm`, in any case) and do not open it. A video, a GIF or a picture is made by `repolapse terminal -o` |
+| `-o FILE` | | write to `FILE` and do not open it: the page (`.html` or `.htm`), or a [picture, video or GIF](#save-a-picture-a-video-or-a-gif) (`.png`, `.mp4`, `.gif`), in any case |
+| `--at DATE` | | with `.png` only: the view when the show reaches that day (`YYYY-MM-DD`, in UTC), not the end |
+| `--browser FILE` | | with `.png`, `.mp4` and `.gif` only: the browser to draw with, a file or a name in the `PATH` |
 | `--style authors\|sediments` | `authors` | the view on show first |
 | `--duration SECONDS` | `auto` | the length at speed 1x, from 10 to 600 seconds, the same for both views. `auto` is about 8 intervals a second, at most half a second for each commit |
 | `--highlight NAME` | | keep one author in colour and turn the others grey, in both views. The whole name, in any case, as in the history; an unknown name is an error, as in the replay |
@@ -82,3 +84,39 @@ The address keeps the choices, so a link opens the page as you left it. After `#
 nobody), `hud=LIST`, `scenery=LIST`, and `t=SECONDS` to start at that second, paused. A value of any other kind is
 ignored. A setting that is the default of the page is not written, a choice does not add an entry to the history
 of the browser, and the first choice removes `t`.
+
+## Save a picture, a video or a GIF
+
+```bash
+repolapse arcade -o end.png my-repo                   # the end of the show
+repolapse arcade -o day.png --at 2015-06-01 my-repo   # the show on that day, with people at work
+repolapse arcade -o mine.mp4 --style sediments my-repo
+repolapse arcade -o mine.gif my-repo
+```
+
+The program makes the page, plays it in a browser with no window, one frame at a time, and writes the file. It needs
+Google Chrome, Chromium or Microsoft Edge, and looks for them in that order; `--browser` names another one. It runs
+the browser with a profile of its own, removed at the end, and downloads nothing. A video needs
+[`ffmpeg`](terminal.md#save-a-video-a-gif-or-a-picture) as well; a GIF and a picture do not.
+
+| | `.png` | `.mp4` | `.gif` |
+|---|---|---|---|
+| size | 1920x1080 | 1920x1080 | 576x324 |
+| frames a second | | 30 | 8 |
+| length | | the whole show, then the last picture for 2 seconds | the same, with at most 15 seconds of history with `--duration auto`: about 20 to 23 seconds with the title and the end |
+| time, on a recent laptop | 7 to 10 seconds | 2 to 3 minutes | 5 to 11 seconds |
+| weight | 1.6 to 2.3 MB | 12 to 100 MB | 14 to 23 MB |
+
+The times and weights are those of the histories of the gallery, with the defaults. A video shows the show at
+speed 1x, frame by frame, however slow the machine: a slow machine takes longer, and loses nothing. A number given
+to `--duration` is used as it is, for a GIF too. The frames hold the picture and its text, with no bar and no panel.
+
+`--at` shows the interval that holds the day, and the picture shows the date at the start of that interval: with
+intervals of a month, `--at 2015-06-01` may read May 2015. A day before the first commit gives the first interval,
+and a day after the last one is an error.
+
+The same history and options give the same file on one machine with one version of the browser. Between machines
+the pixels may differ, since they depend on the graphics card and on the browser. Without a graphics card that the
+browser can use, it draws with the processor, which is slower, and the program says so.
+
+This was tried with Google Chrome on macOS. It has not been tried on Windows, nor with Edge or Chromium.
