@@ -119,4 +119,5 @@ The same history and options give the same file on one machine with one version 
 the pixels may differ, since they depend on the graphics card and on the browser. Without a graphics card that the
 browser can use, it draws with the processor, which is slower, and the program says so.
 
-This was tried with Google Chrome on macOS. It has not been tried on Windows, nor with Edge or Chromium.
+This was tried with Google Chrome: by hand on macOS, and by the automatic tests on macOS, Linux and Windows. It has
+not been tried with Edge or Chromium.

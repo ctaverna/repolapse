@@ -54,7 +54,8 @@ Spec: `.kiro/specs/arcade/`.
 
 The program drives a browser of the machine, with no window, one frame at a time: Chrome, Chromium or Edge, and
 ffmpeg for a video. A video of the defaults takes about 2 to 3 minutes and weighs 12 to 100 MB; a GIF, about 20 to 23
-seconds long, 5 to 11 seconds and 14 to 23 MB. Tried with Chrome on macOS; not yet on Windows, nor with Edge or Chromium.
+seconds long, 5 to 11 seconds and 14 to 23 MB. Tried with Chrome, by hand on macOS
+and by the CI on Linux and Windows; not yet with Edge or Chromium.
 
 Spec: `.kiro/specs/arcade-save/`.
 

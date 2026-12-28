@@ -4,8 +4,8 @@ Work through the tasks in order. Stop at the review points, when a decision is n
 before any commit, push or tag. After each task run `go build ./...`, `go vet ./...`, `gofmt -l .`,
 `golangci-lint run --config=.github/golangci.yml ./...`, `go test ./...` and the tests in Node.
 
-- [ ] 1. The browser
-  - [ ] 1.1 Try the pipes on Windows, on a runner or a machine. If they do not work, stop: R5.4 has to be decided again.
+- [x] 1. The browser
+  - [x] 1.1 Try the pipes on Windows, on a runner or a machine. If they do not work, stop: R5.4 has to be decided again.
   - [x] 1.2 The handling of processes shared with `internal/out/mp4`, whose tests pass without a change.
   - [x] 1.3 `internal/browser`: find, start, messages, limits, end, with a stand-in for the tests.
   - _Requirements: R5, R6.2, R8.2, R8.4_
