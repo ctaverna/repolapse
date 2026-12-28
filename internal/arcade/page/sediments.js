@@ -772,8 +772,9 @@ class SedimentSim {
     this.countFiles();
   }
 
-  // The number of files and their median age, for the text.
+  // The number of files and their median age, for the text; counted: all had landed.
   countFiles() {
+    this.counted = this.settled;
     const ages = [];
     for (let i = 0; i < this.pathCount; i++) if (this.alive[i]) ages.push(this.interval - this.lastChange[i]);
     ages.sort((a, b) => a - b);
@@ -1028,6 +1029,7 @@ class SedimentsView {
       if (this.done) this.playing = false;
     }
     this.sim.step();
+    if (this.done && !this.sim.counted && this.sim.settled) this.sim.countFiles(); // R4.1
   }
 
   // Moves the position by an amount of time: each interval lasts its own time.

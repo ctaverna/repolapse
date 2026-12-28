@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
+
+	"github.com/ctaverna/repolapse/internal/proc"
 )
 
 var (
@@ -48,7 +48,7 @@ func Find(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "-hide_banner", "-encoders")
-	prepare(cmd)
+	proc.Prepare(cmd)
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &limitWriter{w: &out, max: 4 << 20}
@@ -77,12 +77,18 @@ func Find(ctx context.Context) (string, error) {
 type Options struct {
 	Width, Height int
 	FPS           int
+	// CRF is the quality given to x264: lower is better and heavier. Zero
+	// gives DefaultCRF, the one of the terminal.
+	CRF int
 	// Output is the file to write. It is given as file:NAME, so that a name
 	// that starts with a dash or has a colon in it is not taken for an option
 	// or a protocol, and the format is given, so that its extension does not
 	// matter.
 	Output string
 }
+
+// DefaultCRF is the quality of a video when Options do not give one.
+const DefaultCRF = 20
 
 // filter converts the picture to BT.709 limited range and tags the frames:
 // recent versions of ffmpeg take the primaries and the transfer from the
@@ -94,12 +100,16 @@ const filter = "scale=out_color_matrix=bt709:out_range=tv," +
 // a constant rate, converted and tagged as BT.709 limited range, with the
 // index at the start of the file.
 func Args(o Options) []string {
+	crf := o.CRF
+	if crf == 0 {
+		crf = DefaultCRF
+	}
 	return []string{
 		"-hide_banner", "-loglevel", "error", "-y",
 		"-f", "rawvideo", "-pix_fmt", "rgba", "-s", fmt.Sprintf("%dx%d", o.Width, o.Height),
 		"-r", strconv.Itoa(o.FPS), "-i", "-",
 		"-vf", filter,
-		"-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
+		"-c:v", "libx264", "-crf", strconv.Itoa(crf), "-pix_fmt", "yuv420p",
 		"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
 		"-movflags", "+faststart", "-f", "mp4", "file:" + o.Output,
 	}
@@ -121,7 +131,7 @@ type Encoder struct {
 // hold it open.
 func Start(ctx context.Context, ffmpeg string, o Options) (*Encoder, error) {
 	cmd := exec.CommandContext(ctx, ffmpeg, Args(o)...)
-	prepare(cmd)
+	proc.Prepare(cmd)
 	cmd.WaitDelay = 3 * time.Second
 	e := &Encoder{cmd: cmd, errs: &tail{max: tailSize}, done: make(chan struct{}), size: o.Width * o.Height * 4}
 	// What ffmpeg says is read as it comes, so that it never waits for us.
@@ -160,7 +170,7 @@ func (e *Encoder) failure(cause error) error {
 	select {
 	case <-e.done:
 	case <-time.After(exitWait):
-		_ = kill(e.cmd)
+		_ = proc.Kill(e.cmd)
 		<-e.done
 	}
 	if e.waited != nil {
@@ -189,7 +199,7 @@ func (e *Encoder) Abort() {
 		return // gone: its process number may be someone else's by now
 	default:
 	}
-	_ = kill(e.cmd)
+	_ = proc.Kill(e.cmd)
 	_ = e.stdin.Close()
 	<-e.done
 }
@@ -249,44 +259,9 @@ func (t *tail) lines() string {
 	return LastLines(t.buf, t.truncated, tailLines)
 }
 
-// escapes matches the escape sequences of a terminal: colours and cursor
-// moves (CSI), and titles and links (OSC).
-var escapes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?`)
-
 // LastLines turns what ffmpeg wrote into the last n lines of text that is safe
-// to show: invalid UTF-8 and control characters, such as an escape sequence or
-// a bell, and the characters that change the direction of the text, are taken
-// out, and a carriage return ends a line. With cut, the first line may be only
-// the end of a line, and is left out.
-func LastLines(b []byte, cut bool, n int) string {
-	s := strings.ToValidUTF8(string(b), "\ufffd")
-	s = escapes.ReplaceAllString(s, "")
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\r':
-			return '\n'
-		case r == '\t':
-			return ' '
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
-			return -1
-		}
-		return r
-	}, s)
-	lines := strings.Split(s, "\n")
-	if cut && len(lines) > 1 {
-		lines = lines[1:]
-	}
-	var out []string
-	for _, l := range lines {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, "  "+l)
-		}
-	}
-	if len(out) > n {
-		out = out[len(out)-n:]
-	}
-	return strings.Join(out, "\n")
-}
+// to show; see proc.LastLines.
+func LastLines(b []byte, cut bool, n int) string { return proc.LastLines(b, cut, n) }
 
 // limitWriter stops keeping what is written after max bytes, and goes on
 // accepting it.

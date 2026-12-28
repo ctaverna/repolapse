@@ -126,3 +126,95 @@ function makeAuthors(intervals, people) {
     others: cells.map(() => []), kinds: ['code', 'tests', 'documents', 'configuration', 'images and binaries'],
   };
 }
+
+// The whole page, main.js and capture.js too, in a context with a document that draws nothing: the elements are
+// made when asked for, a canvas keeps its size, and a frame of the loop is run by the test, which holds the queue.
+// It gives what a test of the capture needs.
+export function loadPage() {
+  const loop = { queue: [], cancelled: 0 };
+  const noop = () => quiet;
+  const element = (id) => {
+    const own = {
+      id, dataset: { view: 'authors' }, style: {}, hidden: false, width: 300, height: 150, clientWidth: 960, clientHeight: 540, textContent: '', value: '0',
+      getContext: () => new Proxy({}, { get: (_, key) => (key === 'measureText' ? (s) => ({ width: String(s).length * 6 }) : key === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : key === 'getParameter' ? () => 'Test Renderer' : noop), set: () => true }),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    };
+    return new Proxy(own, { get: (target, key) => (key in target ? target[key] : noop), set: (target, key, value) => ((target[key] = value), true) });
+  };
+  const elements = new Map();
+  const doc = {
+    getElementById: (id) => {
+      if (id === 'arcade-data') return null; // the page does not start by itself
+      if (!elements.has(id)) elements.set(id, element(id));
+      return elements.get(id);
+    },
+    createElement: () => element('made'),
+    createTextNode: () => element('text'),
+    querySelectorAll: () => [],
+    fonts: undefined,
+    addEventListener: noop,
+    fullscreenEnabled: false,
+  };
+  class OffscreenCanvas {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+
+    getContext() {
+      return new Proxy({}, { get: (_, key) => (key === 'drawImage' ? (...args) => { this.drew = (this.drew || 0) + 1; this.last = args; } : noop), set: () => true });
+    }
+
+    async convertToBlob({ type }) {
+      return { type, async arrayBuffer() { return new Uint8Array([1, 2, 3]).buffer; } };
+    }
+  }
+  class FileReader {
+    constructor() {
+      this.listeners = [];
+    }
+
+    addEventListener(name, callback) {
+      this.listeners.push(callback);
+    }
+
+    readAsDataURL() {
+      this.result = 'data:image/png;base64,AQID';
+      queueMicrotask(() => this.listeners.forEach((callback) => callback()));
+    }
+  }
+  const win = {
+    devicePixelRatio: 1, matchMedia: () => ({ matches: false }), addEventListener: noop, location: { hash: '', pathname: '/', search: '' },
+    history: { replaceState: noop },
+  };
+  const context = vm.createContext({
+    document: doc, window: win, console, Math, Date, Number, Float32Array, Int32Array, Uint8Array, Uint8ClampedArray, Map, Set, URLSearchParams, btoa,
+    OffscreenCanvas, FileReader, requestAnimationFrame: (callback) => loop.queue.push(callback), cancelAnimationFrame: () => loop.cancelled++,
+    ResizeObserver: class { observe() {} }, IntersectionObserver: class { observe() {} },
+  });
+  for (const name of ['base.js', 'settings.js', 'authors.js', 'sediments.js', 'light.js', 'main.js', 'capture.js']) {
+    vm.runInContext(fs.readFileSync(path.join(here, '..', name), 'utf8'), context, { filename: name });
+  }
+  const get = (expression) => vm.runInContext(expression, context);
+  return {
+    loop,
+    win,
+    // A page for a made-up history, and its capture, with the loop started as the page starts it.
+    make(data, view = 'authors') {
+      doc.getElementById('app').dataset.view = view;
+      const page = get('(data) => new Page(data)')(data);
+      get('(page) => { page.show(page.settings.view); page.resize(); startLoop(page); }')(page);
+      return { page, capture: get('createCapture')(page) };
+    },
+    // Runs the frames that the loop has asked for, at 60 a second, and says how many ran.
+    runLoop(frames, start = 0) {
+      let ran = 0;
+      for (let i = 0; i < frames && loop.queue.length; i++) {
+        loop.queue.shift()(start + i * (1000 / 60));
+        ran++;
+      }
+      return ran;
+    },
+  };
+}

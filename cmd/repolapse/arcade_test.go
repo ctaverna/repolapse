@@ -110,12 +110,9 @@ func TestArcadeRefusesWhatIsNotAPage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"-o", "-"}, ".html or .htm"},
-		{[]string{"-o", filepath.Join(dir, "x.txt")}, ".html or .htm"},
-		{[]string{"-o", filepath.Join(dir, "x")}, ".html or .htm"},
-		{[]string{"-o", filepath.Join(dir, "x.mp4")}, "repolapse terminal writes .mp4"},
-		{[]string{"-o", filepath.Join(dir, "x.GIF")}, "repolapse terminal writes .gif"},
-		{[]string{"-o", filepath.Join(dir, "x.png")}, "repolapse terminal writes .png"},
+		{[]string{"-o", "-"}, ".html, .htm, .mp4, .gif or .png"},
+		{[]string{"-o", filepath.Join(dir, "x.txt")}, ".html, .htm, .mp4, .gif or .png"},
+		{[]string{"-o", filepath.Join(dir, "x")}, ".html, .htm, .mp4, .gif or .png"},
 		{[]string{"--style", "skyline"}, "repolapse terminal"},
 		{[]string{"--style", "nothing"}, "authors or sediments"},
 		{[]string{"--duration", "9"}, "--duration"},
