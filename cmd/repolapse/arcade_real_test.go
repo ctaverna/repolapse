@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/gif"
 	"image/png"
 	"io"
@@ -101,7 +102,12 @@ func TestRealBrowserWritesTheThreeFormats(t *testing.T) {
 			if frames < 8*12 {
 				t.Errorf("%d frames: less than the 10 s of the show", frames)
 			}
-			checkPicture(t, "the last frame of the GIF", g.Image[len(g.Image)-1], 576, 324)
+			// A frame holds only the part that changed: the last picture is all of them, one over the other.
+			screen := image.NewRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
+			for _, f := range g.Image {
+				draw.Draw(screen, f.Bounds(), f, f.Bounds().Min, draw.Over)
+			}
+			checkPicture(t, "the last picture of the GIF", screen, 576, 324)
 
 			// The video.
 			out = filepath.Join(dir, view+".mp4")

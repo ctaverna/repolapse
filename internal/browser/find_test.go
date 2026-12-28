@@ -19,7 +19,7 @@ func fakeSystem(goos string, files []string, path map[string]string) system {
 			return map[string]string{"ProgramFiles": `C:\Program Files`, "ProgramFiles(x86)": `C:\Program Files (x86)`, "LocalAppData": `C:\Users\u\AppData\Local`}[k]
 		},
 		home:   "/home/u",
-		isFile: func(p string) bool { return have[p] },
+		isFile: func(p string) bool { return have[p] || goos == "darwin" && have[filepath.ToSlash(p)] },
 		lookPath: func(n string) (string, error) {
 			if p, ok := path[n]; ok {
 				return p, nil
@@ -50,6 +50,7 @@ func TestFindLooksInTheOrderChromeChromiumEdge(t *testing.T) {
 		{"PATH order", nil, map[string]string{"microsoft-edge": "/e", "chromium": "/c", "google-chrome": "/g"}, "/g"},
 	} {
 		got, err := fakeSystem("darwin", c.files, c.path).find("")
+		got = filepath.ToSlash(got) // the test runs on Windows too
 		if err != nil || got != c.want {
 			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
 		}
@@ -102,7 +103,7 @@ func TestFindTakesTheNamedBrowser(t *testing.T) {
 func TestCandidatesAreInThePreferredOrder(t *testing.T) {
 	var got []string
 	for _, c := range fakeSystem("darwin", nil, nil).candidates() {
-		got = append(got, c.path+c.name)
+		got = append(got, filepath.ToSlash(c.path)+c.name)
 	}
 	want := []string{
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

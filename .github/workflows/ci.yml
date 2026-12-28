@@ -39,6 +39,8 @@ jobs:
       - name: Test
         # Longer than the 10 minutes of go test: the video of the test with a real browser is drawn by the processor.
         run: go test -timeout 30m ./...
+      - name: Which browser the tests used, if any
+        run: go test -count=1 -v -run TestRealBrowser ./internal/browser
       - name: Format
         if: runner.os == 'Linux'
         run: |
