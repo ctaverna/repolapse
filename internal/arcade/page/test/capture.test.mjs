@@ -87,14 +87,17 @@ test('the size of the file is the size of the stage, with one pixel for each', a
   assert.equal(page.text.canvas.height, 324);
 });
 
-test('a window has the size of the stage and the ratio of the screen, as before', () => {
+test('a window has the size of the stage and the ratio of the screen, up to the limits of a window', () => {
   const env = loadPage();
   const { page } = env.make(demo(), 'authors');
   env.win.devicePixelRatio = 2;
   assert.equal(page.pixelRatio(), 2);
   assert.equal(page.stageWidth(), 960);
   page.resize();
-  assert.equal(page.picture.width, 1920);
+  assert.equal(page.picture.width, 1440);
+  env.win.devicePixelRatio = 3;
+  page.drawText();
+  assert.equal(page.text.canvas.width, 1920); // two pixels for each at most
 });
 
 test('goTo reaches the interval without drawing, and the end of the show when there is no interval', async () => {

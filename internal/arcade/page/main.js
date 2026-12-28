@@ -32,9 +32,9 @@ class TextPainter {
     this.widths = new Map(); // the widths of the texts, by font and text
   }
 
-  // Makes ready for a picture of this width, in CSS pixels. Gives its height.
-  begin(width) {
-    const ratio = Math.min(MAX_TEXT_RATIO, window.devicePixelRatio || 1);
+  // Makes ready for a picture of this width, in CSS pixels, with so many screen pixels for each. Gives its height.
+  begin(width, pixelRatio) {
+    const ratio = Math.min(MAX_TEXT_RATIO, pixelRatio);
     const height = (width * 9) / 16;
     if (this.canvas.width !== Math.floor(width * ratio)) {
       this.canvas.width = Math.floor(width * ratio);
@@ -712,12 +712,12 @@ class Page {
     write('speed', speed, 'textContent', `Speed ${this.speed}×`);
   }
 
-  // The size of the picture follows that of the stage, up to the size of the screen.
+  // The size of the picture follows that of the stage, up to a limit in a window. A capture has the size of its file.
   resize() {
     const width = this.stageWidth();
     const ratio = Math.min(2, this.pixelRatio());
     if (this.light) {
-      this.picture.width = clamp(width * ratio, VIEW_WIDTH, MAX_PICTURE_WIDTH);
+      this.picture.width = clamp(width * ratio, VIEW_WIDTH, this.capture ? width : MAX_PICTURE_WIDTH);
       this.picture.height = (this.picture.width * 9) / 16;
     }
     this.dirty = REDRAW_FRAMES;
