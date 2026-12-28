@@ -8,6 +8,9 @@
 'use strict';
 
 const MAX_LIGHTS = 64;
+// The size of the picture of the lights: it is smooth, so a small one is stretched over the screen.
+const LIGHT_WIDTH = 480;
+const LIGHT_HEIGHT = 270;
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 corner;
@@ -36,9 +39,10 @@ void main() {
   float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9, 78.2))) * 43758.5);
   for (int i = 0; i < count; i++) {
     vec2 d = lights[i].xy - point;
-    float dist = length(d);
     float radius = lights[i].z;
-    if (dist > radius) continue;
+    float squared = dot(d, d);
+    if (squared > radius * radius) continue;
+    float dist = sqrt(squared);
     float falloff = 1.0 - dist / radius;
     falloff = falloff * falloff * lights[i].w;
     float unblocked = 1.0;
@@ -54,6 +58,23 @@ void main() {
   direction = vec4(towards * 0.25 + 0.5, 0.0, 1.0);
 }`;
 
+// The weights of the glow blur: a bell curve over 15 points (-7 to 7), that adds up to 1. The linear filter of the
+// texture gives the mean of two neighbours for the price of one read, so two points are read at once, at the place
+// between them that weighs each as it should: 9 reads in place of 15, and the same picture.
+const BLUR_RADIUS = 7;
+function blurTaps() {
+  const weight = (i) => Math.exp(-(i * i) / 18);
+  let total = weight(0);
+  for (let i = 1; i <= BLUR_RADIUS; i++) total += 2 * weight(i);
+  const taps = [[0, weight(0) / total]];
+  for (let i = 1; i <= BLUR_RADIUS; i += 2) {
+    const a = weight(i);
+    const b = i + 1 <= BLUR_RADIUS ? weight(i + 1) : 0;
+    taps.push([(i * a + (i + 1) * b) / (a + b), (a + b) / total]);
+  }
+  return taps;
+}
+
 // A blur in one direction, for the glow.
 const BLUR_SHADER = `#version 300 es
 precision highp float;
@@ -62,14 +83,9 @@ out vec4 color;
 uniform sampler2D source;
 uniform vec2 offset;
 void main() {
-  vec3 sum = vec3(0.0);
-  float weight = 0.0;
-  for (int i = -7; i <= 7; i++) {
-    float g = exp(-float(i * i) / 18.0);
-    sum += texture(source, uv + offset * float(i)).rgb * g;
-    weight += g;
-  }
-  color = vec4(sum / weight, 1.0);
+  vec3 sum = texture(source, uv).rgb * ${blurTaps()[0][1].toFixed(8)};
+${blurTaps().slice(1).map(([at, w]) => `  sum += (texture(source, uv + offset * ${at.toFixed(8)}).rgb + texture(source, uv - offset * ${at.toFixed(8)}).rgb) * ${w.toFixed(8)};`).join('\n')}
+  color = vec4(sum, 1.0);
 }`;
 
 // The last step: the colours, lit by the lights with a little relief, the emissive layer,
@@ -148,11 +164,27 @@ class LightPipeline {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     this.programs = { light: this.compile(LIGHT_SHADER), blur: this.compile(BLUR_SHADER), compose: this.compile(COMPOSE_SHADER) };
-    this.layers = [0, 1, 2].map(() => this.texture());
-    this.lightTarget = this.target(480, 270, 2);
+    // The three layers: their storage is made once, and each frame writes into it.
+    this.layerSizes = [[VIEW_WIDTH, VIEW_HEIGHT], [VIEW_WIDTH, VIEW_HEIGHT], [VIEW_WIDTH / 4, VIEW_HEIGHT / 4]];
+    this.layers = this.layerSizes.map(([width, height]) => {
+      const texture = this.texture();
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return texture;
+    });
+    this.lightTarget = this.target(LIGHT_WIDTH, LIGHT_HEIGHT, 2);
     this.blurTargets = [[320, 180], [320, 180], [120, 68], [120, 68]].map(([w, h]) => this.target(w, h, 1));
     this.lightData = new Float32Array(MAX_LIGHTS * 4);
     this.colorData = new Float32Array(MAX_LIGHTS * 3);
+    // The textures that each program reads, in the order of its units: the units are set once.
+    this.samplers = {
+      light: ['occlusion'],
+      blur: ['source'],
+      compose: ['albedo', 'emissive', 'lit', 'direction', 'occlusion', 'glow1', 'glow2'],
+    };
+    for (const [name, list] of Object.entries(this.samplers)) {
+      gl.useProgram(this.programs[name].program);
+      list.forEach((sampler, unit) => gl.uniform1i(this.programs[name].uniform(sampler), unit));
+    }
   }
 
   compile(fragmentSource) {
@@ -196,17 +228,17 @@ class LightPipeline {
     return { framebuffer, textures, width, height };
   }
 
-  // Starts a pass: the program, where it draws (a target, or the screen when null) and its textures.
-  begin(program, target, textures) {
+  // Starts a pass: the program, where it draws (a target, or the screen when null) and its textures, in the order of
+  // the units of the program.
+  begin(program, target, ...textures) {
     const gl = this.gl;
     gl.useProgram(program.program);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.framebuffer : null);
     gl.viewport(0, 0, target ? target.width : this.canvas.width, target ? target.height : this.canvas.height);
-    Object.entries(textures).forEach(([name, texture], unit) => {
+    for (let unit = 0; unit < textures.length; unit++) {
       gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.uniform1i(program.uniform(name), unit);
-    });
+      gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
+    }
   }
 
   draw() {
@@ -217,26 +249,31 @@ class LightPipeline {
   // depth of the top of the picture, for the daylight and the fog; the ambient light is 0 in the mine, 1 for the whole section.
   frame(layers, lights, camera, ambient, time) {
     const gl = this.gl;
-    [layers.albedo, layers.emissive, layers.occlusion].forEach((canvas, i) => {
-      gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE0);
+    const canvases = [layers.albedo, layers.emissive, layers.occlusion];
+    for (let i = 0; i < 3; i++) {
       gl.bindTexture(gl.TEXTURE_2D, this.layers[i]);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    });
-    const used = lights.slice(0, MAX_LIGHTS);
-    this.lightData.fill(0);
-    this.colorData.fill(0);
-    used.forEach((l, i) => {
-      this.lightData.set([l.x, l.y, l.radius, l.intensity], i * 4);
-      this.colorData.set(l.color.map((v) => (v / 255) ** 1.5), i * 3);
-    });
-    this.begin(this.programs.light, this.lightTarget, { occlusion: this.layers[2] });
-    gl.uniform4fv(this.programs.light.uniform('lights'), this.lightData);
-    gl.uniform3fv(this.programs.light.uniform('colors'), this.colorData);
-    gl.uniform1i(this.programs.light.uniform('count'), used.length);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvases[i]);
+    }
+    const count = Math.min(lights.length, MAX_LIGHTS);
+    for (let i = 0; i < count; i++) {
+      const l = lights[i];
+      const at = i * 4;
+      this.lightData[at] = l.x;
+      this.lightData[at + 1] = l.y;
+      this.lightData[at + 2] = l.radius;
+      this.lightData[at + 3] = l.intensity;
+      for (let c = 0; c < 3; c++) this.colorData[i * 3 + c] = (l.color[c] / 255) ** 1.5;
+    }
+    const light = this.programs.light;
+    this.begin(light, this.lightTarget, this.layers[2]);
+    gl.uniform4fv(light.uniform('lights'), this.lightData);
+    gl.uniform3fv(light.uniform('colors'), this.colorData);
+    gl.uniform1i(light.uniform('count'), count);
     this.draw();
 
     const blur = (source, target, dx, dy) => {
-      this.begin(this.programs.blur, target, { source });
+      this.begin(this.programs.blur, target, source);
       gl.uniform2f(this.programs.blur.uniform('offset'), dx, dy);
       this.draw();
     };
@@ -246,10 +283,10 @@ class LightPipeline {
     blur(this.blurTargets[2].textures[0], this.blurTargets[3], 0, 1 / 74);
 
     const compose = this.programs.compose;
-    this.begin(compose, null, {
-      albedo: this.layers[0], emissive: this.layers[1], lit: this.lightTarget.textures[0], direction: this.lightTarget.textures[1],
-      occlusion: this.layers[2], glow1: this.blurTargets[1].textures[0], glow2: this.blurTargets[3].textures[0],
-    });
+    this.begin(
+      compose, null, this.layers[0], this.layers[1], this.lightTarget.textures[0], this.lightTarget.textures[1], this.layers[2],
+      this.blurTargets[1].textures[0], this.blurTargets[3].textures[0],
+    );
     gl.uniform1f(compose.uniform('camera'), camera);
     gl.uniform1f(compose.uniform('ambient'), ambient);
     gl.uniform1f(compose.uniform('time'), time);

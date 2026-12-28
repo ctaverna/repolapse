@@ -134,3 +134,42 @@ function sameSettings(a, b) {
   return a.view === b.view && a.seconds === b.seconds && a.speed === b.speed && a.highlight === b.highlight &&
     a.hidden.length === b.hidden.length && a.hidden.every((n) => b.hidden.includes(n));
 }
+
+// What a host page is told when the settings change (repolapse-options), as the web player tells it: the choices as
+// the address words them, and the address itself (hash), so that the host can build its own link without reading the
+// page. highlight is the name of the author, or empty.
+function optionsMessage(settings, defaults, data) {
+  return {
+    type: 'repolapse-options',
+    style: settings.view,
+    duration: settings.seconds,
+    speed: settings.speed,
+    highlight: settings.highlight < 0 ? '' : data.people[settings.highlight],
+    hud: writeList(PANEL_NAMES, settings.hidden),
+    scenery: writeList(SCENERY_NAMES, settings.hidden),
+    hash: writeSettings(settings, defaults, data),
+  };
+}
+
+// Tells once that the show has reached its end (repolapse-ended). update is given whether the show is finished now: it
+// answers true on the way from not finished to finished, and not again until the show has been not finished, or reset
+// has been called (a view that was changed).
+class EndNotice {
+  constructor() {
+    this.sent = false;
+  }
+
+  update(finished) {
+    if (!finished) {
+      this.sent = false;
+      return false;
+    }
+    if (this.sent) return false;
+    this.sent = true;
+    return true;
+  }
+
+  reset() {
+    this.sent = false;
+  }
+}

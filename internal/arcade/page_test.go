@@ -120,7 +120,8 @@ func TestAHostileHistoryCannotBreakThePage(t *testing.T) {
 		t.Errorf("%d script elements", n)
 	}
 	outside := strings.Replace(page, between(t, page, "<title>", "</title>"), "", 1)
-	for _, bad := range []string{"alert(", "<img", "<svg", "onerror", "onload"} {
+	// The icons of the bar are inline SVG of the page itself: what a name could add is a handler or a script.
+	for _, bad := range []string{"alert(", "<img", "onerror", "onload"} {
 		if strings.Contains(outside, bad) {
 			t.Errorf("the page holds %q outside the data", bad)
 		}
@@ -252,5 +253,23 @@ func TestACheckoutWithWindowsLineEndsGivesTheSamePage(t *testing.T) {
 	}
 	if got := pageOf(t, h, "demo", StyleSediments); got != want {
 		t.Error("a checkout with Windows line ends gives another page")
+	}
+}
+
+// A page that is framed tells its host the options and the end, and does so with postMessage only: the
+// policy has no connect-src and the page still asks for nothing.
+func TestTheFramedPageTellsItsHostWithPostMessage(t *testing.T) {
+	page := pageOf(t, invented(), "demo", StyleAuthors)
+	script := between(t, page, "<script>", "</script>")
+	for _, want := range []string{"window.parent.postMessage(message, '*')", "'repolapse-options'", "'repolapse-ended'", "window.parent !== window"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the scripts do not hold %s", want)
+		}
+	}
+	if n := strings.Count(script, "postMessage("); n != 1 {
+		t.Errorf("%d calls of postMessage, want 1: the one way to tell the host", n)
+	}
+	if strings.Contains(page, "frame-ancestors") {
+		t.Error("the page limits who may frame it")
 	}
 }

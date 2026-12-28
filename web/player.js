@@ -240,14 +240,33 @@ function start(info, notices = []) {
     clock.play();
   }
   updateControls();
+  wake();
+}
+
+// The loop of pictures runs only while the replay plays: a replay that is paused or at its end costs nothing. What
+// starts the clock starts the loop again.
+let ticking = false;
+let inView = true;
+
+function wake() {
+  if (ticking) return;
+  ticking = true;
+  stats.tick(performance.now(), false); // the time that the loop was not running is not time of play
   requestAnimationFrame(tick);
 }
 
+// A player that is not seen (scrolled out of the page that holds it) goes on with its time, and draws again when seen.
+new IntersectionObserver((entries) => {
+  inView = entries[entries.length - 1].isIntersecting;
+  if (inView) wake();
+}).observe(els.stage);
+
 function tick() {
+  ticking = false;
   if (!state.loaded) return;
   stats.tick(performance.now(), clock.running);
   const step = stepAt(clock.elapsed(), state.fps, state.steps);
-  if (step !== state.shown) render(step);
+  if (step !== state.shown && inView) render(step);
   if (clock.running && step >= state.steps) {
     if (params.loop) {
       clock.seek(0);
@@ -258,7 +277,10 @@ function tick() {
     }
   }
   updateControls();
-  requestAnimationFrame(tick);
+  if (clock.running) {
+    ticking = true;
+    requestAnimationFrame(tick);
+  }
 }
 
 function render(step) {
@@ -332,11 +354,11 @@ function updateControls() {
   if (!loaded) return;
   const playing = clock.running;
   const label = playing ? 'Pause' : state.ended ? 'Play again' : 'Play';
-  // Only when it changes: replacing the symbol on every frame would swallow a
-  // click that starts on it, as the button under the pointer would be another
-  // one by the time the mouse is let go.
-  const symbol = playing ? '⏸' : '▶';
-  if (els.play.textContent !== symbol) els.play.textContent = symbol;
+  // Only when it changes. Both symbols are in the page and the style shows one: replacing the symbol on every frame
+  // would swallow a click that starts on it, as the button under the pointer would be another one by the time the
+  // mouse is let go.
+  const symbol = String(playing);
+  if (els.play.dataset.playing !== symbol) els.play.dataset.playing = symbol;
   if (els.play.getAttribute('aria-label') !== label) {
     els.play.setAttribute('aria-label', label);
     els.play.title = label;
@@ -360,6 +382,7 @@ function togglePlay() {
       clock.seek(0);
     }
     clock.play();
+    wake();
   }
   updateControls();
 }

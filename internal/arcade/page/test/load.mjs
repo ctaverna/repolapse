@@ -33,7 +33,7 @@ export function load() {
     zoomTop: get('zoomTop'),
     StepClock: get('StepClock'),
     chooseKeywords: get('chooseKeywords'),
-    settings: get('({ defaultsOf, readSettings, writeSettings, sameSettings, authorChoices, PANEL_NAMES, SCENERY_NAMES, PART_NAMES, SPEED_CHOICES, LENGTH_CHOICES })'),
+    settings: get('({ defaultsOf, readSettings, writeSettings, sameSettings, authorChoices, optionsMessage, EndNotice, PANEL_NAMES, SCENERY_NAMES, PART_NAMES, SPEED_CHOICES, LENGTH_CHOICES })'),
     compareTexts: get('compareTexts'),
     createRandom: get('createRandom'),
     constants: get('({ SHOT_DOWN, SHOT_FLAT, SHOT_ARC, WALKER_SPEED, VIEW_WIDTH, STEPS_PER_SECOND, LAG_SPEED, LAG_SECONDS })'),

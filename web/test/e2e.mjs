@@ -677,13 +677,14 @@ await test('the filters and the highlight of the link', async (tab) => {
   assert(tab.consoleErrors.length === 0, `console errors: ${tab.consoleErrors.join(' | ')}`);
 });
 
+// The colours are those of the arcade page.
 await test('both colour schemes are readable', async (tab) => {
   for (const scheme of ['dark', 'light']) {
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await tab.open('/index.html?src=missing.json');
     await waitFor(() => tab.eval('document.getElementById("message").classList.contains("error")'), 'the message');
     const bg = await tab.eval('getComputedStyle(document.body).backgroundColor');
-    assert(scheme === 'dark' ? bg === 'rgb(11, 14, 20)' : bg === 'rgb(238, 241, 246)', `${scheme}: background ${bg}`);
+    assert(scheme === 'dark' ? bg === 'rgb(18, 18, 24)' : bg === 'rgb(255, 255, 255)', `${scheme}: background ${bg}`);
     await tab.shot(`scheme-${scheme}`);
   }
 });
