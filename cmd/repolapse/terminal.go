@@ -48,6 +48,7 @@ func runTerminal(args []string, stdout, stderr io.Writer) int {
 // to stop, which a file needs and the replay does not.
 func terminalWith(newContext func() (context.Context, context.CancelFunc), args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("repolapse terminal", stderr)
+	fs.applies = terminalApplies
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	fs.in(groupOther, "version")
 	since, until := dateFlags(fs)

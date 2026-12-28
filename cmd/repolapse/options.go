@@ -31,6 +31,8 @@ var groupTitles = [groupCount]string{"Which part of the history", "How it is dra
 type flagSet struct {
 	*flag.FlagSet
 	groups [groupCount][]string
+	// applies are the options that do not work with every output of the command.
+	applies []applyRule
 }
 
 // newFlagSet makes the options of the command called name, with the messages
@@ -132,6 +134,14 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// An applyRule says, for an option that does not work with every output, the outputs it works with. Where is
+// what the help and the message say.
+type applyRule struct {
+	name  string
+	kinds int
+	where string
+}
+
 // The outputs of the terminal command: what a set of options can be used with.
 const (
 	outScreen  = 1 << iota // the replay played in the terminal
@@ -140,14 +150,8 @@ const (
 	outPicture             // -o FILE.png
 )
 
-// appliesTo says, for the options that do not work with every output, the
-// outputs they work with. Where is what the help and the message say. The
-// first option given that does not fit its output is refused.
-var appliesTo = []struct {
-	name  string
-	kinds int
-	where string
-}{
+// terminalApplies are the rules of the terminal. The first option given that does not fit its output is refused.
+var terminalApplies = []applyRule{
 	{"size", outVideo | outPicture, "with -o"},
 	{"font", outVideo | outPicture, "with -o"},
 	{"at", outPicture, "with -o FILE.png"},
@@ -160,7 +164,7 @@ var appliesTo = []struct {
 func (c *flagSet) checkApplies(kind int) error {
 	set := map[string]bool{}
 	c.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	for _, a := range appliesTo {
+	for _, a := range c.applies {
 		if set[a.name] && a.kinds&kind == 0 {
 			return fmt.Errorf("--%s works only %s", a.name, a.where)
 		}
@@ -233,7 +237,7 @@ func (c *flagSet) printOption(w io.Writer, f *flag.Flag) {
 	if name != "" && !isBoolFlag(f) {
 		head += " " + placeholder(name)
 	}
-	for _, a := range appliesTo {
+	for _, a := range c.applies {
 		if a.name == f.Name {
 			head += "  (only " + a.where + ")"
 		}

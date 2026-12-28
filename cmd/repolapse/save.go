@@ -32,6 +32,8 @@ type recordFormat struct {
 	autoSeconds float64
 	// video is a format that needs ffmpeg, and whose sides must be even.
 	video bool
+	// crf is the quality of a video: 0 gives the one of the encoder, 20.
+	crf int
 	// picture is a format of one picture: the final one, or that of --at.
 	picture bool
 }
@@ -389,7 +391,7 @@ func (p *pngSink) Abort() {}
 
 func newSink(ctx context.Context, f recordFormat, ffmpeg string, tmp *tempFile, l raster.Layout, fps int) (frameSink, error) {
 	if f.video {
-		e, err := mp4.Start(ctx, ffmpeg, mp4.Options{Width: l.Width, Height: l.Height, FPS: fps, Output: tmp.name})
+		e, err := mp4.Start(ctx, ffmpeg, mp4.Options{Width: l.Width, Height: l.Height, FPS: fps, CRF: f.crf, Output: tmp.name})
 		if err != nil {
 			return nil, err
 		}
@@ -409,6 +411,11 @@ func newSink(ctx context.Context, f recordFormat, ffmpeg string, tmp *tempFile, 
 // needed, and gives the exit status: 127, as for a program that is not there.
 // An ffmpeg that is there but cannot be run is another failure, status 1.
 func ffmpegMissing(stderr io.Writer, err error, goos string) int {
+	return ffmpegMissingWith(stderr, err, goos, "A file that ends in .gif needs nothing: repolapse writes it by itself.")
+}
+
+// ffmpegMissingWith is ffmpegMissing with the last line, which says what needs no ffmpeg, as the command has it.
+func ffmpegMissingWith(stderr io.Writer, err error, goos, last string) int {
 	switch {
 	case errors.Is(err, mp4.ErrNotFound):
 		printf(stderr, "repolapse: an MP4 needs ffmpeg, which was not found in the PATH.\n")
@@ -418,7 +425,7 @@ func ffmpegMissing(stderr io.Writer, err error, goos string) int {
 		printf(stderr, "repolapse: %v\n", err)
 		return 1
 	}
-	printf(stderr, "%s\nA file that ends in .gif needs nothing: repolapse writes it by itself.\n", ffmpegAdvice(goos))
+	printf(stderr, "%s\n%s\n", ffmpegAdvice(goos), last)
 	return 127
 }
 

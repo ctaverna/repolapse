@@ -149,3 +149,8 @@ func truncate(s string, n int) string {
 	}
 	return s
 }
+
+// AutoSeconds is the length of the show that --duration auto gives for these commits.
+func AutoSeconds(commits []history.Commit) float64 {
+	return Length{Auto: true}.Resolve(Cut(commits).Count, len(commits))
+}

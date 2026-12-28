@@ -26,6 +26,8 @@ const (
 	EnvArgs = "REPOLAPSE_FAKE_ARGS"
 	// EnvPID is a file that gets the process number of the encoding run.
 	EnvPID = "REPOLAPSE_FAKE_PID"
+	// EnvRead is a file that is written when the encoding run has read every frame.
+	EnvRead = "REPOLAPSE_FAKE_READ"
 )
 
 // The modes.
@@ -49,6 +51,8 @@ const (
 	NoisyFail = "noisy-fail"
 	// Hang never reads and never ends, until it is killed.
 	Hang = "hang"
+	// SlowClose reads every frame, then does not end until it is killed.
+	SlowClose = "slow-close"
 )
 
 // Main plays the part of ffmpeg when the variable of the mode is set, and then
@@ -65,6 +69,8 @@ type Fake struct {
 	ArgsFile string
 	// PIDFile holds the process number of the encoding run.
 	PIDFile string
+	// ReadFile is written when the encoding run has read every frame.
+	ReadFile string
 }
 
 // Install puts a stand-in that behaves as mode says first in PATH, for the
@@ -87,11 +93,12 @@ func Install(t testing.TB, mode string) *Fake {
 	if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f := &Fake{ArgsFile: filepath.Join(dir, "args.txt"), PIDFile: filepath.Join(dir, "pid.txt")}
+	f := &Fake{ArgsFile: filepath.Join(dir, "args.txt"), PIDFile: filepath.Join(dir, "pid.txt"), ReadFile: filepath.Join(dir, "read.txt")}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(EnvMode, mode)
 	t.Setenv(EnvArgs, f.ArgsFile)
 	t.Setenv(EnvPID, f.PIDFile)
+	t.Setenv(EnvRead, f.ReadFile)
 	return f
 }
 
@@ -125,6 +132,34 @@ func (f *Fake) Runs(t testing.TB) [][]string {
 		}
 	}
 	return runs
+}
+
+// Started waits until the encoding run has said its process number, and gives it. It fails the test after a minute.
+func (f *Fake) Started(t testing.TB) int {
+	t.Helper()
+	return waitFor(t, "the encoding run to start", func() int { return f.PID(t) })
+}
+
+// HasRead waits until the encoding run has read every frame. It fails the test after a minute.
+func (f *Fake) HasRead(t testing.TB) {
+	t.Helper()
+	waitFor(t, "the encoding run to read every frame", func() int {
+		if _, err := os.Stat(f.ReadFile); err != nil {
+			return 0
+		}
+		return 1
+	})
+}
+
+func waitFor(t testing.TB, what string, value func() int) int {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if n := value(); n > 0 {
+			return n
+		}
+	}
+	t.Errorf("timed out waiting for %s", what)
+	return 0
 }
 
 // PID is the process number of the encoding run, or 0 if there was none.
@@ -175,7 +210,13 @@ func run(mode string, args []string) int {
 		fmt.Fprintln(os.Stderr, "reading:", err)
 		return 1
 	}
+	if path := os.Getenv(EnvRead); path != "" {
+		_ = os.WriteFile(path, []byte(strconv.FormatInt(n, 10)), 0o644)
+	}
 	switch mode {
+	case SlowClose:
+		time.Sleep(time.Minute)
+		return 1
 	case FailLate:
 		fmt.Fprintln(os.Stderr, "Conversion failed!")
 		return 1
