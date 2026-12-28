@@ -23,7 +23,7 @@ func arcadeCtx(ctx context.Context, args ...string) (stdout, stderr string, code
 func arcadeRun(args ...string) (string, string, int) { return arcadeCtx(context.Background(), args...) }
 
 // savingEnv makes the temporary folder of the test a new one, which must be empty at the end, installs the
-// stand-in of the browser, and makes the waits short.
+// stand-in of the browser, and makes the waits short where they are meant to pass.
 func savingEnv(t *testing.T, mode string) (*testbrowser.Fake, string) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -36,7 +36,14 @@ func savingEnv(t *testing.T, mode string) (*testbrowser.Fake, string) {
 		}
 	})
 	oldWait, oldTimeout, oldGrace := pageWait, browserTimeout, browserGrace
-	pageWait, browserTimeout, browserGrace = 1500*time.Millisecond, 2*time.Second, 300*time.Millisecond
+	// Only a test that waits for a limit to pass has a short one: a slow machine can take seconds to answer.
+	pageWait, browserTimeout, browserGrace = time.Minute, time.Minute, 300*time.Millisecond
+	switch mode {
+	case testbrowser.Silent, testbrowser.Hangs:
+		browserTimeout = 2 * time.Second
+	case testbrowser.NeverReady:
+		pageWait = 1500 * time.Millisecond
+	}
 	t.Cleanup(func() { pageWait, browserTimeout, browserGrace = oldWait, oldTimeout, oldGrace })
 	return testbrowser.Install(t, mode), t.TempDir()
 }
