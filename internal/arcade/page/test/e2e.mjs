@@ -177,7 +177,7 @@ class Tab {
 
 // Opens a tab on a page, with what runs before the page does: a note of every violation of the policy, and
 // the loss of WebGL 2 when asked.
-async function open(file, { hash = '', webgl = true, width = 1000, height = 700, reducedMotion = false } = {}) {
+async function open(file, { query = '', hash = '', webgl = true, width = 1000, height = 700, reducedMotion = false } = {}) {
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
@@ -190,7 +190,7 @@ async function open(file, { hash = '', webgl = true, width = 1000, height = 700,
       document.addEventListener('securitypolicyviolation', (e) => window.__violations.push(e.violatedDirective + ' ' + e.blockedURI));
       ${webgl ? '' : "const original = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === 'webgl2' || kind === 'webgl' ? null : original.call(this, kind, ...rest); };"}`,
   });
-  await tab.send('Page.navigate', { url: pathToFileURL(file).href + hash });
+  await tab.send('Page.navigate', { url: pathToFileURL(file).href + query + hash });
   await tab.waitFor('window.arcade !== undefined', 'the page to start');
   return tab;
 }
@@ -243,7 +243,8 @@ for (const webgl of [true, false]) {
         assert(tab.requests.length === 1, `requests: ${tab.requests.join(' ')}`);
         const page = await tab.eval(`({
           violations: window.__violations, pwned: window.__pwned,
-          scripts: document.scripts.length, frames: document.querySelectorAll('img,svg,iframe,object,embed,link,base,form,a').length,
+          scripts: document.scripts.length, // The icons of the bar are the only inline SVG of the page.
+          frames: [...document.querySelectorAll('img,svg,iframe,object,embed,link,base,form,a')].filter((e) => !(e.localName === 'svg' && e.closest('.bar'))).length,
           handlers: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith('on'))).length,
         })`);
         assert(page.violations.length === 0, `the policy was violated: ${page.violations}`);
@@ -584,6 +585,78 @@ await check('the picture, the bar and the text fit the window, in both views, wi
     assert(depths[1] > depths[0] + 100, `a click lower in the picture did not go deeper: ${depths}`);
   } finally {
     await tab.close();
+  }
+});
+
+// A page that holds the arcade page in a frame and keeps the messages it gets from it.
+const framePage = join(work, 'frame.html');
+writeFileSync(framePage, `<!doctype html><meta charset="utf-8"><body><script>
+window.messages = [];
+window.addEventListener('message', (e) => window.messages.push(e.data));
+</script><iframe id="f" width="900" height="600" allow="fullscreen"></iframe></body>`);
+
+for (const sandbox of [null, 'allow-scripts']) {
+  await check(`in a frame${sandbox ? ' with a sandbox' : ''}: the options and the end are told to the page that holds it`, async () => {
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => { ws.onopen = r; });
+    const tab = new Tab(ws, target.id);
+    try {
+      await Promise.all(['Runtime', 'Page', 'Network', 'Log'].map((d) => tab.send(d + '.enable')));
+      await tab.send('Page.navigate', { url: pathToFileURL(framePage).href });
+      await tab.waitFor('document.getElementById("f") !== null', 'the host page');
+      const src = pathToFileURL(normalPage).href + '#duration=10&speed=4';
+      await tab.eval(`(() => { const f = document.getElementById('f'); ${sandbox ? `f.setAttribute('sandbox', ${JSON.stringify(sandbox)});` : ''} f.src = ${JSON.stringify(src)}; })()`);
+      await tab.waitFor(`messages.some((m) => m.type === 'repolapse-options')`, 'the first options message');
+      const first = await tab.eval(`messages.find((m) => m.type === 'repolapse-options')`);
+      assert(first.duration === 10 && first.speed === 4 && first.hash === 'duration=10&speed=4', `options ${JSON.stringify(first)}`);
+      await tab.waitFor(`messages.some((m) => m.type === 'repolapse-ended')`, 'the end message', 60000);
+      await sleep(1500);
+      const ends = await tab.eval(`messages.filter((m) => m.type === 'repolapse-ended').length`);
+      assert(ends === 1, `the end was told ${ends} times`);
+      const name = await tab.eval(`messages.find((m) => m.type === 'repolapse-ended').name`);
+      assert(typeof name === 'string', 'the end message has no name');
+      assert(tab.requests.filter((u) => !u.startsWith('file:')).length === 0, `requests: ${tab.requests}`);
+    } finally {
+      await tab.close();
+    }
+  });
+}
+
+await check('?embed=1 puts the choice of the view away and keeps it in the panel; the page of its own keeps the bar as it is', async () => {
+  const state = (tab) => tab.eval(`(() => {
+    const shown = (id) => { const e = document.getElementById(id); return !!e && e.offsetParent !== null; };
+    return { embed: document.body.classList.contains('embed'), views: shown('views'), play: shown('play'), gear: shown('gear'),
+      app: document.getElementById('app').getBoundingClientRect().width, inner: document.documentElement.clientWidth,
+      label: document.getElementById('section').getAttribute('aria-label'), pressed: document.getElementById('section').getAttribute('aria-pressed'),
+      text: document.getElementById('section').textContent.trim() };
+  })()`);
+  // One tab at a time: a tab behind another one is not drawn.
+  const framed = await open(normalPage, { query: '?embed=1', width: 1600, height: 800 });
+  let f;
+  try {
+    f = await state(framed);
+    assert(f.embed && !f.views && f.play && f.gear, `the page in a frame: ${JSON.stringify(f)}`);
+    assert(f.app === f.inner, `the page in a frame fills the frame: ${JSON.stringify(f)}`);
+    // The panel still has the choice.
+    await framed.eval(`document.getElementById('gear').click(); 1`);
+    assert(await framed.eval(`document.querySelector('#panel input[name=view]').offsetParent !== null`), 'the panel has no choice of the view in a frame');
+  } finally {
+    await framed.close();
+  }
+  const alone = await open(normalPage, { width: 1600, height: 800 });
+  try {
+    const a = await state(alone);
+    assert(!a.embed && a.views && a.play && a.gear, `the page of its own: ${JSON.stringify(a)}`);
+    assert(a.app < a.inner, `the page of its own keeps its largest width: ${JSON.stringify(a)}`);
+    assert(await alone.eval(`document.getElementById('app').firstElementChild.getBoundingClientRect().width <= 1280`), 'the page of its own is wider than 1280 pixels');
+    // The button of the whole section names the action and holds no text, whatever the view.
+    assert(a.label === 'Full overview' && a.pressed === 'false' && a.text === '', `the overview button: ${JSON.stringify(a)}`);
+    await alone.eval(`arcade.show('authors'); arcade.seek(arcade.state().last); arcade.pause(); document.querySelector('#section').click(); ${frames}`);
+    await alone.waitFor(`document.getElementById('section').getAttribute('aria-pressed') === 'true'`, 'the button to say that it is pressed');
+    assert((await state(alone)).label === 'Return to replay', 'the pressed overview button does not offer the return');
+  } finally {
+    await alone.close();
   }
 });
 

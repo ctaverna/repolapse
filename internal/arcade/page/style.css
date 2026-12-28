@@ -7,6 +7,7 @@
   --primary: #171717;
   --primary-text: #fff;
   --muted: #666;
+  --focus: #8a4b00;
   --pad: 12px;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,6 +19,7 @@
     --primary: #ececf4;
     --primary-text: #121218;
     --muted: #a0a0b4;
+    --focus: #ffe2a8;
   }
 }
 body { margin: 0; font: 14px system-ui, sans-serif; background: var(--background); color: var(--foreground); }
@@ -68,12 +70,27 @@ button { font: inherit; padding: 5px 11px; border: 1px solid var(--border); bord
 #panel input:disabled + span { opacity: .55; }
 #lights-note { margin: 4px 0 0; color: #c9b8ff; font-size: 12px; line-height: 1.35; }
 #panel button { width: 100%; background: #0c0c1c; color: #ececf4; border-color: #6d5f8c; }
-#gear[aria-expanded=true] { background: var(--primary); color: var(--primary-text); }
+#gear[aria-expanded=true], #section[aria-pressed=true] { background: var(--primary); color: var(--primary-text); }
+/* The bar is the one of the player of the terminal: the buttons are as high as a finger, the icons are drawn in the page
+   and take the colour of the text, and one of each pair is shown. */
+.bar button { min-height: 44px; }
+.bar .icon { display: block; flex: none; }
+#play, #section, #fullscreen, #gear { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 0; }
+#play .icon-pause, #play[data-playing=true] .icon-play { display: none; }
+#play[data-playing=true] .icon-pause { display: block; }
+#section .icon-zoom-in, #section[aria-pressed=true] .icon-zoom-out { display: none; }
+#section[aria-pressed=true] .icon-zoom-in { display: block; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+.bar button:focus-visible, #position:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* In a frame of another page (?embed=1): the page around has the choice of the view above the picture, so the bar does
+   not repeat it (the panel still has it), and the page takes the whole frame. */
+body.embed { --pad: 8px; }
+body.embed #app { max-width: none; }
+body.embed #views { display: none; }
 @media (max-width: 560px) {
   :root { --pad: 6px; }
   .bar { gap: 6px; }
-  button { padding: 4px 8px; font-size: 13px; }
+  .bar button { padding: 4px 8px; font-size: 13px; }
   #position { order: 9; flex-basis: 100%; }
   #how, #extra { font-size: 13px; }
 }
-#gear { font-size: 17px; line-height: 1; padding: 4px 9px; }

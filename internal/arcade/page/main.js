@@ -6,7 +6,18 @@
 // The words of a person who is not highlighted are grey and this much as bright, so that those of
 // the highlighted person stand out at a glance (R7.2).
 const DIMMED = 0.38;
-const REDRAW_FRAMES = 30; // after a change by hand, the picture is drawn this many frames
+const REDRAW_FRAMES = 3; // after a change by hand, the picture is drawn this many frames
+// The picture is drawn at most every 30 ms (30 times a second, on a screen of 60 Hz or more): the steps of the world
+// stay 60 a second, and each picture shows the last of them. When the show is not playing, it is still drawn for this many steps, so that
+// what is on its way (blocks that settle, people who walk, words that fall) comes to rest, and then not at all.
+const DRAW_SECONDS = 0.03;
+// The widest the picture with the light effects is: the art is 960 pixels wide, so more only costs time.
+const MAX_PICTURE_WIDTH = 1440;
+const SETTLE_STEPS = 4 * STEPS_PER_SECOND;
+// The pictures of the text are at most this many screen pixels for one CSS pixel.
+const MAX_TEXT_RATIO = 2;
+
+const TEXT_CACHE_LIMIT = 4000; // texts that are kept: past this the lists start again
 
 // ---- the text ------------------------------------------------------------------------
 
@@ -17,11 +28,13 @@ class TextPainter {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.scale = 1; // screen pixels for one art pixel
+    this.fits = new Map(); // the texts that were shortened, by font, width and text
+    this.widths = new Map(); // the widths of the texts, by font and text
   }
 
   // Makes ready for a picture of this width, in CSS pixels. Gives its height.
   begin(width) {
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = Math.min(MAX_TEXT_RATIO, window.devicePixelRatio || 1);
     const height = (width * 9) / 16;
     if (this.canvas.width !== Math.floor(width * ratio)) {
       this.canvas.width = Math.floor(width * ratio);
@@ -59,15 +72,35 @@ class TextPainter {
 
   // The width of a text in art pixels, in the font that is set.
   measure(s) {
-    return this.ctx.measureText(s).width / this.scale;
+    return this.measureScreen(s) / this.scale;
   }
 
-  // Shortens a text to a width in screen pixels, with an ellipsis.
+  // The width of a text in screen pixels, in the font that is set. The width of a text does not change, so it is kept.
+  measureScreen(s) {
+    const key = this.ctx.font + '|' + s;
+    let width = this.widths.get(key);
+    if (width === undefined) {
+      if (this.widths.size > TEXT_CACHE_LIMIT) this.widths.clear();
+      width = this.ctx.measureText(s).width;
+      this.widths.set(key, width);
+    }
+    return width;
+  }
+
+  // Shortens a text to a width in screen pixels, with an ellipsis. The same text at the same width in the same font is
+  // shortened the same way, so the result is kept: a frame then asks the browser to measure nothing.
   fit(s, maxWidth) {
-    const ctx = this.ctx;
-    if (ctx.measureText(s).width <= maxWidth) return s;
-    while (s.length > 2 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
-    return s + '…';
+    const key = this.ctx.font + '|' + maxWidth + '|' + s;
+    let shown = this.fits.get(key);
+    if (shown !== undefined) return shown;
+    shown = s;
+    if (this.measureScreen(s) > maxWidth) {
+      while (shown.length > 2 && this.measureScreen(shown + '…') > maxWidth) shown = shown.slice(0, -1);
+      shown += '…';
+    }
+    if (this.fits.size > TEXT_CACHE_LIMIT) this.fits.clear();
+    this.fits.set(key, shown);
+    return shown;
   }
 
   fillRect(color, x, y, w, h) {
@@ -82,14 +115,26 @@ const titleOf = (name) => name.replace(/[\s(_-]*\d{4}.*$/, '');
 const subtitleOf = (data) =>
   `${formatNumber(data.commits)} ${plural(data.commits, 'commit', 'commits')} · ${formatNumber(data.people.length)} ${plural(data.people.length, 'author', 'authors')}`;
 
+// The commits up to and with an interval: the sums are made once for the data.
+const commitSums = new WeakMap();
+function commitsUntil(data, interval) {
+  let sums = commitSums.get(data);
+  if (!sums) {
+    sums = new Float64Array(data.counts.length);
+    let total = 0;
+    data.counts.forEach((count, b) => (sums[b] = total += count));
+    commitSums.set(data, sums);
+  }
+  return sums[interval];
+}
+
 // The date of an interval, and the commits so far.
 function drawDateAndCount(painter, data, view) {
   const u = painter.scale;
   const interval = Math.min(data.counts.length - 1, view.position | 0);
   const when = data.first + interval * data.size;
   painter.text(formatDate(when, data.size < 4e5), 14 * u, 20 * u, 19, '#fff3d6', 'left', 12, true);
-  let commits = 0;
-  for (let b = 0; b <= interval; b++) commits += data.counts[b];
+  const commits = commitsUntil(data, interval);
   painter.text(`${formatNumber(commits)} ${plural(commits, 'commit', 'commits')}`, 14 * u, 41 * u, 13, '#ffc36a', 'left', 10);
 }
 
@@ -405,9 +450,20 @@ function drawAgeLegend(painter, sim) {
 
 // ---- the page ------------------------------------------------------------------------
 
+// When the page is framed, tells the page that holds it. The message holds no more than the choices and the name of the
+// repository, and the page that sends it is the one that was made from them, so any origin may read it.
+function tellHost(message) {
+  try {
+    if (window.parent && window.parent !== window) window.parent.postMessage(message, '*');
+  } catch (error) {
+    // nothing to do: the host cannot be told
+  }
+}
+
 const cloneSettings = (settings) => ({ ...settings, hidden: [...settings.hidden] });
 
-const SECTION_LABELS = ['See the whole section', 'Back to the mine'];
+// The words of the overview button, for the screen reader and the tooltip: they name the action, not the view.
+const SECTION_LABELS = ['Full overview', 'Return to replay'];
 
 const HOW = {
   authors: (data) => {
@@ -449,6 +505,17 @@ class Page {
     this.plain.height = VIEW_HEIGHT;
     this.text = new TextPainter(document.getElementById('text'));
     this.stage = document.getElementById('stage');
+    this.tip = document.getElementById('tip');
+    this.controls = {
+      play: document.getElementById('play'),
+      position: document.getElementById('position'),
+      section: document.getElementById('section'),
+      speed: document.getElementById('speed'),
+    };
+    this.shownControls = {}; // what the controls say now: they are written only when it changes
+    this.sinceDraw = 0; // seconds since the picture was drawn
+    this.settle = SETTLE_STEPS; // steps that the picture is still drawn for, with the show not playing
+    this.wasPlaying = false;
     const layer = () => makeCanvas(VIEW_WIDTH, VIEW_HEIGHT, { alpha: false });
     const albedo = layer();
     const emissive = layer();
@@ -462,6 +529,7 @@ class Page {
     }
     this.setLights();
     this.startPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.end = new EndNotice();
   }
 
   // The view of a kind, made when first wanted.
@@ -493,6 +561,7 @@ class Page {
     this.setLights();
     this.dirty = REDRAW_FRAMES;
     this.panel?.sync();
+    tellHost(optionsMessage(this.settings, this.defaults, this.data));
   }
 
   // Shows a view, at the place of the one that was shown. A first view starts at the beginning.
@@ -503,6 +572,7 @@ class Page {
     const position = before ? Math.min(before.position, view.intervals - 1) : 0;
     const playing = before ? before.playing : this.startPlaying;
     this.view = view;
+    this.end.reset();
     if (position > 0 || before) view.seek(position);
     if (playing) view.play();
     this.describe();
@@ -533,12 +603,12 @@ class Page {
 
   // The box that tells what is under the pointer: the lines are text, and the box stays in the picture (R2.10).
   updateTip() {
-    const tip = document.getElementById('tip');
+    const tip = this.tip;
     const width = this.stage.clientWidth;
     const found = this.pointer && width ? this.view.describeAt(this.pointer.x / (width / VIEW_WIDTH), this.pointer.y / (width / VIEW_WIDTH)) : null;
     this.hover = found ? found.frame : null;
     if (!found) {
-      tip.hidden = true;
+      if (!tip.hidden) tip.hidden = true;
       return;
     }
     tip.replaceChildren(
@@ -601,16 +671,33 @@ class Page {
     document.querySelectorAll('#views button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === kind)));
     const slider = document.getElementById('position');
     slider.max = String(this.view.intervals - 1);
+    this.shownControls = {};
   }
 
   // Keeps the controls in step with the view.
   syncControls() {
     const view = this.view;
-    document.getElementById('play').textContent = view.playing ? 'Pause' : 'Play';
-    const slider = document.getElementById('position');
-    slider.value = String(view.position);
-    document.getElementById('section').textContent = SECTION_LABELS[view.overviewGoal ? 1 : 0];
-    document.getElementById('speed').textContent = `Speed ${this.speed}×`;
+    const { play, position, section, speed } = this.controls;
+    const shown = this.shownControls;
+    // A control is written only when what it says changes: a write makes the browser work out the style again.
+    const write = (name, element, property, value) => {
+      if (shown[name] === value) return;
+      shown[name] = value;
+      element[property] = value;
+    };
+    // The icons are in the page and the style picks one, so that the buttons are never rebuilt while they are pressed.
+    const label = (name, element, text, attributes = {}) => {
+      const key = text + JSON.stringify(attributes);
+      if (shown[name] === key) return;
+      shown[name] = key;
+      element.setAttribute('aria-label', text);
+      element.title = text;
+      for (const [attribute, value] of Object.entries(attributes)) element.setAttribute(attribute, value);
+    };
+    label('play', play, view.playing ? 'Pause' : 'Play', { 'data-playing': String(Boolean(view.playing)) });
+    write('position', position, 'value', String(view.position));
+    label('section', section, SECTION_LABELS[view.overviewGoal ? 1 : 0], { 'aria-pressed': String(Boolean(view.overviewGoal)) });
+    write('speed', speed, 'textContent', `Speed ${this.speed}×`);
   }
 
   // The size of the picture follows that of the stage, up to the size of the screen.
@@ -618,7 +705,7 @@ class Page {
     const width = this.stage.clientWidth;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     if (this.light) {
-      this.picture.width = clamp(width * ratio, VIEW_WIDTH, 1920);
+      this.picture.width = clamp(width * ratio, VIEW_WIDTH, MAX_PICTURE_WIDTH);
       this.picture.height = (this.picture.width * 9) / 16;
     }
     this.dirty = REDRAW_FRAMES;
@@ -717,7 +804,12 @@ function connectControls(page) {
   };
   new ResizeObserver(() => page.resize()).observe(page.stage);
   new IntersectionObserver((entries) => {
-    page.visible = entries[0].isIntersecting;
+    const visible = entries[entries.length - 1].isIntersecting;
+    if (visible && !page.visible) {
+      page.last = null; // the next frame has no time to pay
+      page.dirty = Math.max(page.dirty, REDRAW_FRAMES);
+    }
+    page.visible = visible;
   }).observe(page.stage);
 }
 
@@ -877,20 +969,45 @@ function applyAddress(page) {
   }
 }
 
-// The loop: the time of each frame is paid in steps, and the picture shows the last one.
+// Whether the picture must be drawn: something was asked for, or the show moves, or it has just stopped moving.
+function needsDrawing(page) {
+  const view = page.view;
+  if (view.playing !== page.wasPlaying) {
+    page.wasPlaying = view.playing;
+    page.settle = SETTLE_STEPS;
+    page.dirty = Math.max(page.dirty, REDRAW_FRAMES);
+  }
+  return page.dirty > 0 || view.busy || page.settle > 0;
+}
+
+// The loop: the time of each frame is paid in steps (60 a second, whatever the screen), and the picture shows the last
+// one. A picture is drawn every 30 ms at most, and not at all when nothing moves (paused, finished) or the page is
+// not seen, so that a page that is left open costs nothing.
 function startLoop(page) {
   const frame = (now) => {
     requestAnimationFrame(frame);
-    const elapsed = Math.min(1, (now - page.last) / 1000);
+    const elapsed = page.last === null ? 0 : Math.min(1, (now - page.last) / 1000);
     page.last = now;
-    if (!page.visible) return;
+    if (!page.visible || document.hidden) return;
     const steps = page.run(elapsed);
-    if (steps > 0 || page.dirty > 0 || page.view.busy) {
+    page.sinceDraw += elapsed;
+    page.settle -= steps;
+    if (needsDrawing(page) && (page.dirty > 0 || page.sinceDraw >= DRAW_SECONDS)) {
       page.dirty = Math.max(0, page.dirty - 1);
+      page.sinceDraw = 0;
       page.render();
       page.syncControls();
     }
+    if (page.end.update(page.view.finished)) tellHost({ type: 'repolapse-ended', name: page.data.name });
   };
+  // The time of a page that was not seen is not paid: it goes on from where it was.
+  const forget = () => {
+    page.last = null; // the next frame has no time to pay
+    page.dirty = Math.max(page.dirty, REDRAW_FRAMES);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) forget();
+  });
   requestAnimationFrame((now) => {
     page.last = now;
     requestAnimationFrame(frame);
@@ -917,7 +1034,14 @@ function exposeTestInterface(page) {
   };
 }
 
+// A page in a frame of another page (?embed=1) leaves out what the page around it already shows: the style
+// puts the choice of the view away, and the panel keeps it.
+function markEmbedded() {
+  if (new URLSearchParams(window.location.search).get('embed') === '1') document.body.classList.add('embed');
+}
+
 async function start() {
+  markEmbedded();
   const message = document.getElementById('how');
   try {
     const data = await readData();

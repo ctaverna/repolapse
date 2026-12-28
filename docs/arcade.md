@@ -50,7 +50,8 @@ is the calendar.
 ## In the page
 
 Space plays and pauses, left and right move by one second, `Home` goes to the start
-and `f` is full screen. Point at a shaft, a pause or a block to see what it is. The page works in the
+and `f` is full screen. The magnifier button in the bar switches the camera between the replay and a full
+overview of the section, and back. Point at a shaft, a pause or a block to see what it is. The page works in the
 current Chrome, Edge, Firefox and Safari. Without WebGL 2 it shows the same picture with no light
 effects. The picture takes the height of the window that is left under the bar and the text, down to
 480 pixels wide; below that the page scrolls. How it is computed is in [`docs/algorithms.md`](algorithms.md).
@@ -74,6 +75,20 @@ with the keyboard alone. It holds, in this order:
   replay is the same with it on or off. The map is only in the authors view. Without WebGL 2 the lights are
   off and the switch says so.
 - **Back to the defaults**: every setting but the view goes back to what the page was made with.
+
+## In a frame
+
+The page can be shown in an `iframe` of another page. With `?embed=1` in its address the bar leaves out the
+view switcher, which the page around it usually has no use for; the view selector of the panel stays. Fullscreen
+in a frame needs `allow="fullscreen"` on the `iframe`. When the page is framed it sends two messages to
+`window.parent` with `postMessage`:
+
+- `repolapse-options`, when a setting changes: the choices as the address words them (`style`, `duration`, `speed`, `highlight`, `hud`, `scenery`) and `hash`, the address fragment that holds them.
+- `repolapse-ended`, once, when the show reaches its end, with the `name` of the repository.
+
+```html
+<iframe src="arcade.html?embed=1" width="900" height="560" allow="fullscreen"></iframe>
+```
 
 ## The address
 

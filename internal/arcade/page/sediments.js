@@ -953,8 +953,10 @@ class SedimentsView {
     return this.done && this.sim.settled;
   }
 
+  // Whether anything is moving, so that the page draws. When it is not, the page still draws for a few seconds after
+  // the show stops, for what is on its way (the walkers, the words and the settling blocks).
   get busy() {
-    return true; // the walkers, the dust and the lights always move
+    return this.playing || !this.sim.settled;
   }
 
   seek(position) {
