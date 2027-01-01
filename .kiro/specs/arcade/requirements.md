@@ -20,13 +20,15 @@ advance of the simulation, 1/60 of a second. *Pause* = a stretch in which an aut
 
 1. `repolapse arcade [options] REPO` SHALL make the page of `REPO` (a folder, an `https://` address or a
    history file) and open it in the default browser.
-2. WITH `-o FILE` it SHALL write the page to `FILE` and SHALL NOT open it. `FILE` SHALL end in `.html` or
-   `.htm`, in any case; `-o -` and any other extension SHALL be refused with exit status 2. For `.mp4`,
-   `.gif` and `.png` the message SHALL say that `repolapse terminal` writes them.
-3. WITHOUT `-o` the page SHALL be written in a new folder that only the user can read, inside the
-   temporary folder of the system, and the standard error SHALL say where. The program SHALL NOT remove
-   it: the browser may read it after the program ends. WHEN no browser can be started, the
-   message SHALL say so and give the path, with exit status 0.
+2. WITH `-o FILE` it SHALL write the page to `FILE` and open it. `FILE` SHALL end in `.html` or `.htm`, in
+   any case; `-o -` and any extension that is not one of these or of the formats of
+   `.kiro/specs/arcade-save/` SHALL be refused with exit status 2.
+3. WITHOUT `-o` the page SHALL be `repolapse-arcade.html` in the current folder, in place of the page of the
+   run before. WHEN a file with that name was not made by `repolapse arcade`, or the folder cannot be
+   written, the command SHALL change nothing, name `-o` and give exit status 1. WHEN the folder is in a Git
+   repository that does not ignore the file, the standard error SHALL say so. `--no-open` SHALL write the
+   page, with or without `-o`, and open nothing; with a picture or a video it SHALL be refused. WHEN no
+   browser can be started, the message SHALL say so and give the path, with exit status 0.
 4. `--style authors|sediments` SHALL choose the view on show at the start. The default SHALL be
    `authors`. A style of the terminal SHALL be refused with a message that names `repolapse terminal`,
    and the other way round. Both views SHALL always be in the page.

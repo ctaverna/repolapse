@@ -78,7 +78,8 @@ All the options, and how to read each picture: [`docs/terminal.md`](docs/termina
 
 ### In the browser
 
-`repolapse arcade REPO` makes a web page and opens it. The page is one file, it works with no network, and it has two views:
+`repolapse arcade REPO` makes a web page, `repolapse-arcade.html` in the current folder, and opens it (`-o` gives it
+another name, `--no-open` only writes it). The page is one file, it works with no network, and it has two views:
 
 | | |
 |---|---|
