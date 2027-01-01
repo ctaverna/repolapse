@@ -35,7 +35,8 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test ./...
+        # Longer than the 10 minutes of go test, as in the CI: the tests with a real browser are slow there.
+        run: go test -timeout 30m ./...
         env:
           CGO_ENABLED: "0"
 

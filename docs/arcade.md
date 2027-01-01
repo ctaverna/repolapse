@@ -16,15 +16,17 @@ in your browser. Time goes down. There are two views, and the page has both:
 *Above: the history of Redis, in the two views.*
 
 ```bash
-repolapse arcade my-repo                       # make the page and open it
+repolapse arcade my-repo                       # make repolapse-arcade.html here and open it
 repolapse arcade -o mine.html --style sediments my-repo
 repolapse arcade --highlight "Ada Lovelace" my-repo
 ```
 
 The page is one file. It works from disk, with no network, and it makes no request. Without `-o`
-it is written in a new folder of the temporary folder of your system, which only you can read, and
-the program says where. With `-o FILE` (a name ending in `.html` or `.htm`) it is written there and
-not opened. The same history and options give the same page, byte for byte.
+it is `repolapse-arcade.html` in the current folder, and each run replaces the page of the run before;
+a file with that name that repolapse did not make is left alone, with an error. With `-o FILE` (a name
+ending in `.html` or `.htm`) it is written there. Then it is opened in your browser, unless you give
+`--no-open`. In a Git repository that does not ignore `repolapse-arcade.html`, the program reminds you
+not to commit it. The same history and options give the same page, byte for byte.
 
 **The page holds the names of the authors and of the files, and the subjects of the commits, as they
 are in the history, and so do the pictures, videos and GIFs made from it.** To share one without them, write the history with
@@ -35,7 +37,8 @@ no keywords.
 
 | Option | Default | What it does |
 |---|---|---|
-| `-o FILE` | | write to `FILE` and do not open it: the page (`.html` or `.htm`), or a [picture, video or GIF](#save-a-picture-a-video-or-a-gif) (`.png`, `.mp4`, `.gif`), in any case |
+| `-o FILE` | | write to `FILE`: the page (`.html` or `.htm`), or a [picture, video or GIF](#save-a-picture-a-video-or-a-gif) (`.png`, `.mp4`, `.gif`), in any case |
+| `--no-open` | | write the page and do not open it. Pictures, videos and GIFs are never opened |
 | `--at DATE` | | with `.png` only: the view when the show reaches that day (`YYYY-MM-DD`, in UTC), not the end |
 | `--browser FILE` | | with `.png`, `.mp4` and `.gif` only: the browser to draw with, a file or a name in the `PATH` |
 | `--style authors\|sediments` | `authors` | the view on show first |

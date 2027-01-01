@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,11 +22,11 @@ import (
 var arcadeHelp = helpText{
 	usage: "arcade [options] REPO",
 	intro: "REPO is a folder, an https:// address or a history file. arcade makes a web page that replays the history\n" +
-		"as a pixel-art mine, in two views: by authors and by sediments. Without -o the page is written in a new\n" +
-		"folder of the temporary folder of the system and opened in the default browser. With -o FILE.png, FILE.mp4\n" +
-		"or FILE.gif it saves a picture, a video or an animated image of the show instead, drawn by Google Chrome,\n" +
-		"Chromium or Microsoft Edge, which must be installed: it runs with no window and with a profile of its own,\n" +
-		"and nothing is downloaded. An .mp4 needs ffmpeg as well, and a .gif does not.",
+		"as a pixel-art mine, in two views: by authors and by sediments. The page is written in the current\n" +
+		"folder as " + arcadeFile + ", in place of the one of the run before, or where -o says, and opened in the\n" +
+		"default browser. With -o FILE.png, FILE.mp4 or FILE.gif it saves a picture, a video or an animated image\n" +
+		"of the show instead, drawn by Google Chrome, Chromium or Microsoft Edge, which must be installed: it runs\n" +
+		"with no window and with a profile of its own, and nothing is downloaded. An .mp4 needs ffmpeg as well, and a .gif does not.",
 	outro: "The page and the pictures hold the names of authors and files and the subjects of commits as they are in\n" +
 		"the history, and the page works from disk with no network. To publish one without them, write the history\n" +
 		"with \"repolapse export --anonymize\" and use that file.\n" +
@@ -50,15 +51,16 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 	hud := fs.String("hud", "all", "the panels the page draws at the start, which its settings can turn on and off: all, none, or a list of "+strings.Join(arcade.PanelNames, ", "))
 	scenery := fs.String("scenery", "all", "what the page draws besides the data at the start: all, none, or a list of "+strings.Join(arcade.SceneryNames, ", "))
 	fs.in(groupDrawn, "style", "duration", "highlight", "hud", "scenery")
-	outPath := fs.String("o", "", "write to this `file` and do not open it: the page, if it ends in .html or .htm; a picture of the end of\n"+
+	outPath := fs.String("o", "", "write to this `file`: the page, if it ends in .html or .htm; a picture of the end of\n"+
 		"the show, if it ends in .png ("+arcadePNG.describe()+"); the whole show, if it ends in .mp4 ("+arcadeMP4.describe()+") or .gif\n"+
 		"("+arcadeGIF.describe()+"; with --duration auto at most "+strconv.FormatFloat(arcadeGIF.autoSeconds, 'f', -1, 64)+" seconds of history, about 20 to 23\n"+
 		"with the title and the end)")
+	noOpen := fs.Bool("no-open", false, "write the page and do not open it in the browser (a picture or a video is never opened)")
 	at := fs.String("at", "", "save the view when the show reaches the interval that holds this `date` (YYYY-MM-DD, in UTC), with people at work\n"+
 		"and words in the air, instead of the end of the show: before the first commit it is the first interval. The picture shows\n"+
 		"the date at the start of that interval, so 2015-06-01 may read May 2015")
 	browserPath := fs.String("browser", "", "the `file` of the Google Chrome, Chromium or Microsoft Edge to draw with, or its name in the PATH, instead\nof the first one that is found (Chrome, then Chromium, then Edge)")
-	fs.in(groupSaved, "o", "at", "browser")
+	fs.in(groupSaved, "o", "no-open", "at", "browser")
 	cloneTimeout := cloneFlag(fs)
 
 	rest, status, done := fs.parse(args, arcadeHelp, stdout, stderr)
@@ -90,9 +92,11 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 		return fail("%v", err)
 	}
 	toFile := fs.given("o")
-	kind := arcadeOpened
+	kind := arcadeHere
 	var format arcadeFormat
+	path := arcadeFile
 	if toFile {
+		path = *outPath
 		if kind, format, err = arcadeOutput(*outPath); err != nil {
 			return fail("%v", err)
 		}
@@ -110,7 +114,7 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 		return badFilter(stderr, err)
 	}
 	opts := source.Options{Options: history.Options{Since: *since, Until: *until}, CloneTimeout: *cloneTimeout, Filter: filter}
-	req := pageRequest{repo: rest[0], path: *outPath, toFile: toFile, view: view, length: length, highlight: *highlight, hidden: hidden, source: opts, at: *at}
+	req := pageRequest{repo: rest[0], path: path, toFile: toFile, noOpen: *noOpen, view: view, length: length, highlight: *highlight, hidden: hidden, source: opts, at: *at}
 
 	ctx, stop := newContext()
 	defer stop()
@@ -136,7 +140,7 @@ func arcadeWith(newContext func() (context.Context, context.CancelFunc), args []
 
 // The outputs of arcade: what a set of options can be used with.
 const (
-	arcadeOpened  = 1 << iota // no -o: the page is written in a new folder and opened
+	arcadeHere    = 1 << iota // no -o: the page is arcadeFile
 	arcadePage                // -o FILE.html or FILE.htm
 	arcadeMovie               // -o FILE.mp4 or FILE.gif
 	arcadePicture             // -o FILE.png
@@ -144,6 +148,7 @@ const (
 
 // arcadeApplies are the rules of arcade: the options that work only with some outputs.
 var arcadeApplies = []applyRule{
+	{"no-open", arcadeHere | arcadePage, "without -o or with -o FILE.html"},
 	{"at", arcadePicture, "with -o FILE.png"},
 	{"browser", arcadeMovie | arcadePicture, "with -o FILE.mp4, .gif or .png"},
 }
@@ -167,12 +172,13 @@ func arcadeOutput(path string) (int, arcadeFormat, error) {
 // pageRequest is what is asked of arcade, after the options are checked.
 type pageRequest struct {
 	repo, path string
-	toFile     bool
-	view       string
-	length     arcade.Length
-	highlight  string
-	hidden     []string
-	source     source.Options
+	// toFile is whether -o named the path, noOpen whether the page is only written.
+	toFile, noOpen bool
+	view           string
+	length         arcade.Length
+	highlight      string
+	hidden         []string
+	source         source.Options
 	// at is the day of a picture, YYYY-MM-DD; empty is the end of the show.
 	at string
 	// browser is the program that draws a file, ffmpeg the one that writes an .mp4, and format what the extension chose.
@@ -180,24 +186,30 @@ type pageRequest struct {
 	format          arcadeFormat
 }
 
-// makePage reads the history, builds the page, and writes it: to the file asked for, replacing
-// what was there when the page is complete, or to a new private folder, where the browser opens
-// it from. Ctrl+C leaves no partial file.
+// makePage reads the history, builds the page, writes it, replacing what was there when the page is
+// complete, and opens it in the browser. Ctrl+C leaves no partial file.
 func makePage(ctx context.Context, req pageRequest, stderr io.Writer) int {
 	interrupted := func() int {
 		printf(stderr, "repolapse: interrupted\n")
 		return exitInterrupted
 	}
+	// The file is made before the history is read, so that a place that cannot be written is known at once.
 	var tmp *tempFile
-	if req.toFile {
-		// The file is made before the history is read, so that a place that cannot be written is known at once.
-		var err error
-		if tmp, err = createTemp(req.path); err != nil {
-			printf(stderr, "repolapse: %v\n", err)
-			return 1
-		}
-		defer tmp.discard()
+	var err error
+	if !req.toFile {
+		err = checkReplaceable(req.path)
 	}
+	if err == nil {
+		tmp, err = createTemp(req.path)
+	}
+	if err != nil {
+		if !req.toFile {
+			err = fmt.Errorf("%w; choose another file with -o FILE.html", err)
+		}
+		printf(stderr, "repolapse: %v\n", err)
+		return 1
+	}
+	defer tmp.discard()
 
 	src, err := source.Open(ctx, req.repo, req.source)
 	if ctx.Err() != nil {
@@ -219,60 +231,58 @@ func makePage(ctx context.Context, req pageRequest, stderr io.Writer) int {
 		return interrupted()
 	}
 
-	if req.toFile {
-		if err := arcade.WritePage(tmp.f, data, req.view); err != nil {
-			printf(stderr, "repolapse: %v\n", err)
-			return 1
-		}
-		if ctx.Err() != nil {
-			return interrupted()
-		}
-		if err := tmp.commit(); err != nil {
-			printf(stderr, "repolapse: %v\n", err)
-			return 1
-		}
-		printf(stderr, "repolapse: wrote %s, %s\n", req.path, pageSize(req.path))
-		return 0
-	}
-
-	path, err := writeTemporaryPage(data, req.view)
-	if err != nil {
+	if err := arcade.WritePage(tmp.f, data, req.view); err != nil {
 		printf(stderr, "repolapse: %v\n", err)
 		return 1
 	}
-	printf(stderr, "repolapse: wrote %s\n", path)
-	if err := startBrowser(path); err != nil {
-		printf(stderr, "repolapse: no browser could be started (%v); open the page by hand: %s\n", err, path)
+	if ctx.Err() != nil {
+		return interrupted()
+	}
+	if err := tmp.commit(); err != nil {
+		printf(stderr, "repolapse: %v\n", err)
+		return 1
+	}
+	printf(stderr, "repolapse: wrote %s, %s\n", req.path, pageSize(req.path))
+	if !req.toFile && history.NotIgnored(ctx, ".", arcadeFile) {
+		printf(stderr, "repolapse: this folder is in a Git repository that does not ignore %s: take care not to commit it by mistake\n", arcadeFile)
+	}
+	if req.noOpen {
+		return 0
+	}
+	// The browser is given the full path: it does not start in this folder.
+	full, err := filepath.Abs(req.path)
+	if err == nil {
+		err = startBrowser(full)
+	}
+	if err != nil {
+		printf(stderr, "repolapse: no browser could be started (%v); open the page by hand: %s\n", err, req.path)
 	}
 	return 0
 }
 
-// writeTemporaryPage writes the page in a new folder that only the user can read, in the temporary
-// folder of the system. The folder stays: the browser reads the page after the program ends.
-func writeTemporaryPage(data *arcade.Data, view string) (string, error) {
-	dir, err := os.MkdirTemp("", "repolapse-arcade-")
-	if err != nil {
-		return "", err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", err
-	}
-	path := filepath.Join(dir, "index.html")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		return "", err
-	}
-	err = arcade.WritePage(f, data, view)
-	if cerr := f.Close(); err == nil {
-		err = cerr
+// arcadeFile is the page that arcade writes, in the current folder, without -o. Each run replaces it.
+const arcadeFile = "repolapse-arcade.html"
+
+// checkReplaceable refuses to replace a file that is not a page of arcade: nobody named it, so it may be anything.
+func checkReplaceable(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		return "", err
+		return err
 	}
-	return path, nil
+	if info.Mode().IsRegular() {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		if arcade.IsPage(f) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is already here and was not made by repolapse arcade", path)
 }
 
 // pageSize says how big a file is.

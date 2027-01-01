@@ -172,6 +172,17 @@ func TestThePageHoldsTheViewToStartWith(t *testing.T) {
 	}
 }
 
+func TestIsPageKnowsThePages(t *testing.T) {
+	if !IsPage(strings.NewReader(pageOf(t, invented(), "demo", StyleAuthors))) {
+		t.Error("a page is not known")
+	}
+	for _, other := range []string{"", "<!doctype html><title>mine</title>", strings.Repeat(" ", 600) + pageMark} {
+		if IsPage(strings.NewReader(other)) {
+			t.Errorf("%.40q is taken for a page", other)
+		}
+	}
+}
+
 func TestTheSamePageTwiceAndLineEnds(t *testing.T) {
 	h := randomHistory(rand.New(rand.NewSource(3)))
 	first := pageOf(t, h, "same", StyleAuthors)

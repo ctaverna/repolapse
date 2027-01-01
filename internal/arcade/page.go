@@ -108,6 +108,15 @@ func WritePage(w io.Writer, d *Data, view string) error {
 	return err
 }
 
+// pageMark is the line near the start of every page by which IsPage knows it.
+const pageMark = `<meta name="generator" content="repolapse arcade">`
+
+// IsPage tells whether r starts as a page that WritePage wrote.
+func IsPage(r io.Reader) bool {
+	start, err := io.ReadAll(io.LimitReader(r, 512))
+	return err == nil && bytes.Contains(start, []byte(pageMark))
+}
+
 // encodeData writes the data as JSON, compresses it with gzip and writes it in base64.
 // The header of the gzip has no time and no name, so that the bytes are the same every time.
 func encodeData(d *Data) (string, error) {
