@@ -107,12 +107,18 @@ proc.stderr.on('data', (d) => { chromeErr = (chromeErr + d).slice(-4000); });
 let exited = null;
 proc.on('exit', (code, signal) => { exited = `${code ?? signal}`; });
 
-async function cleanup() {
+// Whatever ends the test, an error or Ctrl+C too, the browser is stopped and its files are removed.
+process.on('exit', () => {
   try { proc.kill('SIGKILL'); } catch { /* gone already */ }
-  server.close();
-  await new Promise((r) => setTimeout(r, 200));
-  try { rmSync(profile, { recursive: true, force: true }); } catch { /* in use */ }
-}
+  for (const dir of [profile]) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (e) {
+      console.error(`could not remove ${dir}: ${e.message}`);
+    }
+  }
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -139,7 +145,6 @@ let port;
       }
     }
     if (exited !== null || Date.now() > end) {
-      await cleanup();
       throw new Error(`the browser did not start (${exited === null ? 'timeout' : 'exit ' + exited}):\n${chromeErr}`);
     }
     await sleep(100);
@@ -708,7 +713,6 @@ if (big) {
   });
 }
 
-await cleanup();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length} of ${results.length} browser tests passed`);
 process.exit(failed.length ? 1 : 0);

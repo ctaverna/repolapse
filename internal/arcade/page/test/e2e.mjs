@@ -61,7 +61,7 @@ function hostileHistory() {
 
 const program = process.env.REPOLAPSE ? [process.env.REPOLAPSE] : ['go', 'run', './cmd/repolapse'];
 function makePage(history, out, ...options) {
-  const r = spawnSync(program[0], [...program.slice(1), 'arcade', ...options, '-o', out, history], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync(program[0], [...program.slice(1), 'arcade', '--no-open', ...options, '-o', out, history], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`arcade failed (${r.status}): ${r.stderr}`);
 }
 
@@ -87,13 +87,18 @@ let exited = null;
 proc.on('exit', (code, signal) => { exited = `${code ?? signal}`; });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function cleanup() {
+// Whatever ends the test, an error or Ctrl+C too, the browser is stopped and its files are removed.
+process.on('exit', () => {
   try { proc.kill('SIGKILL'); } catch { /* gone already */ }
-  await sleep(200);
   for (const dir of [profile, work]) {
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* in use */ }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (e) {
+      console.error(`could not remove ${dir}: ${e.message}`);
+    }
   }
-}
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 let port;
 for (const end = Date.now() + 60000; ;) {
@@ -106,7 +111,6 @@ for (const end = Date.now() + 60000; ;) {
     }
   }
   if (exited !== null || Date.now() > end) {
-    await cleanup();
     throw new Error(`the browser did not start (${exited === null ? 'timeout' : 'exit ' + exited}):\n${chromeErr}`);
   }
   await sleep(100);
@@ -662,7 +666,6 @@ await check('?embed=1 puts the choice of the view away and keeps it in the panel
 
 // ---- the end -------------------------------------------------------------------------
 
-await cleanup();
 let failed = 0;
 for (const r of results) {
   if (r.ok) console.log(`ok   ${r.name} (${(r.ms / 1000).toFixed(1)} s)`);
